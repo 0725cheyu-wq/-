@@ -1,0 +1,37 @@
+name: iOS Build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "project.yml"
+      - ".github/workflows/ios-build.yml"
+  pull_request:
+    branches: [main]
+
+jobs:
+  build:
+    name: Build iOS Simulator
+    runs-on: macos-15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Resolve Swift packages
+        run: xcodebuild -resolvePackageDependencies -project PersonalFinanceApp.xcodeproj -scheme PersonalFinanceApp
+
+      - name: Build for iOS Simulator
+        run: xcodebuild -project PersonalFinanceApp.xcodeproj -scheme PersonalFinanceApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO build

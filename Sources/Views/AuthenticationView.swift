@@ -21,6 +21,9 @@ struct AuthGateView: View {
             }
         }
         .preferredColorScheme(.dark)
+        .onOpenURL { url in
+            Task { await auth.handleAuthCallback(url) }
+        }
     }
 }
 

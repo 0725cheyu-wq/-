@@ -20,6 +20,13 @@ targets:
     dependencies:
       - package: Supabase
         product: Supabase
+    info:
+      properties:
+        CFBundleURLTypes:
+          - CFBundleURLName: com.cheyu.PersonalFinanceApp
+            CFBundleTypeRole: Editor
+            CFBundleURLSchemes:
+              - com.cheyu.PersonalFinanceApp
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cheyu.PersonalFinanceApp

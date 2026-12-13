@@ -4,7 +4,7 @@ import SwiftUI
 struct PersonalFinanceAppApp: App {
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            AuthGateView()
                 .preferredColorScheme(.dark)
         }
     }

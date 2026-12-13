@@ -205,7 +205,7 @@ declare
   table_name text;
 begin
   foreach table_name in array array[
-    'profiles', 'categories', 'transactions', 'credit_cards',
+    'categories', 'transactions', 'credit_cards',
     'transaction_splits', 'card_payments', 'investments',
     'investment_trades', 'investment_dividends', 'monthly_budgets',
     'monthly_snapshots', 'snapshot_audit_events'

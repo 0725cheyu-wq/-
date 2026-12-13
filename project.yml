@@ -21,6 +21,7 @@ targets:
       - package: Supabase
         product: Supabase
     info:
+      path: PersonalFinanceApp-Info.plist
       properties:
         CFBundleURLTypes:
           - CFBundleURLName: com.cheyu.PersonalFinanceApp

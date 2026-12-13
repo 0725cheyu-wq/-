@@ -1,6 +1,12 @@
 import SwiftUI
 
 struct ContentView: View {
+    let onSignOut: () -> Void
+
+    init(onSignOut: @escaping () -> Void = {}) {
+        self.onSignOut = onSignOut
+    }
+
     var body: some View {
         TabView {
             OverviewView()
@@ -26,8 +32,7 @@ struct ContentView: View {
                     Label("信用卡", systemImage: "creditcard")
                 }
 
-            PlaceholderTabView(title: "設定", symbol: "gearshape",
-                               message: "下一階段建立資料同步、安全與偏好設定。")
+            SettingsView(onSignOut: onSignOut)
                 .tabItem {
                     Label("設定", systemImage: "gearshape")
                 }

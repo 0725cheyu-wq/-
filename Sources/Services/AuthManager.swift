@@ -51,7 +51,8 @@ final class AuthManager: ObservableObject {
         do {
             let response = try await SupabaseConfig.client.auth.signUp(
                 email: email.trimmingCharacters(in: .whitespacesAndNewlines),
-                password: password
+                password: password,
+                redirectTo: URL(string: "com.cheyu.PersonalFinanceApp://login-callback")!
             )
             if response.session != nil {
                 isAuthenticated = true
@@ -60,6 +61,17 @@ final class AuthManager: ObservableObject {
             }
         } catch {
             errorMessage = "註冊失敗：\(error.localizedDescription)"
+        }
+    }
+
+    func handleAuthCallback(_ url: URL) async {
+        do {
+            _ = try await SupabaseConfig.client.auth.session(from: url)
+            isAuthenticated = true
+            statusMessage = nil
+            errorMessage = nil
+        } catch {
+            errorMessage = "驗證連結處理失敗：\\(error.localizedDescription)"
         }
     }
 

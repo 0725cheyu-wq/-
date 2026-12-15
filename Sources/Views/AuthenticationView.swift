@@ -171,7 +171,7 @@ struct SettingsView: View {
                     }
                 }
             }
-            .environment(\\.editMode, .constant(.active))
+            .environment(\.editMode, .constant(.active))
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
             .foregroundStyle(.white)
@@ -187,15 +187,15 @@ struct SettingsView: View {
             set: { isEnabled in
                 var enabled = NavigationFeature.decodeEnabled(enabledRaw)
                 if isEnabled { enabled.insert(feature) } else { enabled.remove(feature) }
-                enabledRaw = NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }.map(\\.rawValue).joined(separator: ",")
+                enabledRaw = NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }.map(\.rawValue).joined(separator: ",")
             }
         )
     }
 
     private func moveFeatures(from source: IndexSet, to destination: Int) {
         orderedFeatures.move(fromOffsets: source, toOffset: destination)
-        orderRaw = orderedFeatures.map(\\.rawValue).joined(separator: ",")
+        orderRaw = orderedFeatures.map(\.rawValue).joined(separator: ",")
         let enabled = NavigationFeature.decodeEnabled(enabledRaw)
-        enabledRaw = orderedFeatures.filter { enabled.contains($0) }.map(\\.rawValue).joined(separator: ",")
+        enabledRaw = orderedFeatures.filter { enabled.contains($0) }.map(\.rawValue).joined(separator: ",")
     }
 }

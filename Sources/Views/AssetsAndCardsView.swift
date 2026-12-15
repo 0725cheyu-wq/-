@@ -127,7 +127,7 @@ struct InvestmentsView: View {
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
                                 if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
-                                    Text("錢包：\\(wallet)")
+                                    Text("錢包：\(wallet)")
                                         .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                                 }
                                 HStack(alignment: .top, spacing: 8) {

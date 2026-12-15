@@ -311,7 +311,7 @@ struct TransactionsView: View {
                 .select("transaction_id,payment_method")
                 .eq("payment_method", value: "credit_card")
                 .execute().value
-            creditCardTransactionIDs = Set(splits.map(\\.transactionID))
+            creditCardTransactionIDs = Set(splits.map(\.transactionID))
             let accounts: [TransactionWalletAccount] = try await client.from("wallet_accounts")
                 .select("id,name,balance,currency_code")
                 .eq("is_active", value: true)
@@ -376,7 +376,7 @@ struct TransactionsView: View {
             await loadTransactions()
             return true
         } catch {
-            errorMessage = "儲存失敗：\\(error.localizedDescription)"
+            errorMessage = "儲存失敗：\(error.localizedDescription)"
             return false
         }
     }
@@ -399,7 +399,7 @@ private struct TransactionEditorView: View {
     let cards: [TransactionCreditCard]
     let onSave: (String, String, Double, Date, String, String, UUID?, UUID?) async -> Bool
 
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var kind: String
     @State private var name: String
     @State private var amountText: String
@@ -458,7 +458,7 @@ private struct TransactionEditorView: View {
                         } else {
                             Picker("選擇帳戶", selection: $accountID) {
                                 ForEach(twdAccounts) { account in
-                                    Text("\\(account.name)（餘額 \\(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
+                                    Text("\(account.name)（餘額 \(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
                                         .tag(Optional(account.id))
                                 }
                             }
@@ -471,7 +471,7 @@ private struct TransactionEditorView: View {
                         } else {
                             Picker("選擇信用卡", selection: $cardID) {
                                 ForEach(cards) { card in
-                                    Text("\\(card.bankName) \\(card.cardName)\\(card.lastFour.map { "（末四碼 \\$0）" } ?? "")")
+                                    Text("\(card.bankName) \(card.cardName)\(card.lastFour.map { "（末四碼 \($0)）" } ?? "")")
                                         .tag(Optional(card.id))
                                 }
                             }

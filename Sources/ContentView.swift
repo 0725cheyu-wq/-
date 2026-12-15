@@ -1,5 +1,6 @@
 import SwiftUI
 import Supabase
+import Charts
 
 enum NavigationFeature: String, CaseIterable, Identifiable {
     case transactions, investments, creditCards, wallet
@@ -132,14 +133,42 @@ private struct OverviewInvestment: Decodable {
     let quantity: Double
     let manualPrice: Double?
     let latestPrice: Double?
+    let costBasis: Double?
     enum CodingKeys: String, CodingKey {
         case quantity
         case assetType = "asset_type"
         case currencyCode = "currency_code"
         case manualPrice = "manual_price"
         case latestPrice = "latest_price"
+        case costBasis = "cost_basis"
     }
     var marketValue: Double { quantity * (latestPrice ?? manualPrice ?? 0) }
+}
+
+private struct AssetValueHistoryPoint: Decodable, Identifiable {
+    let id: UUID
+    let asOfDate: String
+    let marketValue: Double
+    let investedAmount: Double
+    enum CodingKeys: String, CodingKey {
+        case id
+        case asOfDate = "as_of_date"
+        case marketValue = "market_value"
+        case investedAmount = "invested_amount"
+    }
+    var date: Date {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        return formatter.date(from: asOfDate) ?? .now
+    }
+}
+
+private struct AssetValueHistoryPayload: Encodable {
+    let user_id: UUID
+    let as_of_date: String
+    let market_value: Double
+    let invested_amount: Double
 }
 
 private struct OverviewCardAmount: Decodable {
@@ -151,6 +180,8 @@ private struct OverviewView: View {
     @State private var rows: [OverviewTransaction] = []
     @State private var walletAccounts: [OverviewWalletAccount] = []
     @State private var investments: [OverviewInvestment] = []
+    @State private var assetHistory: [AssetValueHistoryPoint] = []
+    @State private var showAssetHistory = false
     @State private var cardCharges: [OverviewCardAmount] = []
     @State private var cardPayments: [OverviewCardAmount] = []
     @State private var isLoading = true
@@ -186,6 +217,12 @@ private struct OverviewView: View {
         max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
     }
     private var netWorth: Double { twdCash + twdInvestments + twdCrypto - cardDebt }
+    private var totalInvested: Double {
+        investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + ($1.costBasis ?? 0) }
+    }
+    private var investmentMarketValue: Double {
+        investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + $1.marketValue }
+    }
     private var hasForeignCurrency: Bool {
         walletAccounts.contains { $0.currencyCode != "TWD" } || investments.contains { $0.currencyCode != "TWD" }
     }
@@ -198,20 +235,30 @@ private struct OverviewView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("總資產")
-                            .font(.subheadline)
-                            .foregroundStyle(AppTheme.secondaryText)
-                        Text(money(netWorth))
-                            .font(.system(size: 25, weight: .semibold, design: .rounded))
-                            .foregroundStyle(.white)
-                        Text("台幣現金＋投資市值－信用卡未繳金額")
-                            .font(.footnote)
-                            .foregroundStyle(AppTheme.secondaryText)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(20)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                    Button { showAssetHistory = true } label: {
+                        VStack(alignment: .leading, spacing: 10) {
+                            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                                Text("總資產").font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                Text("市值").font(.caption2).foregroundStyle(AppTheme.champagne)
+                                Spacer()
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }
+                            Text(money(netWorth))
+                                .font(.system(size: 27, weight: .semibold, design: .rounded))
+                                .foregroundStyle(.white).frame(maxWidth: .infinity, alignment: .leading)
+                            HStack {
+                                Text("台幣現金＋投資市值－信用卡未繳金額")
+                                    .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                Spacer(minLength: 8)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text("總投入").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                    Text(money(totalInvested)).font(.subheadline.weight(.semibold)).foregroundStyle(AppTheme.champagne)
+                                }
+                            }
+                        }
+                        .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+                    }.buttonStyle(.plain).accessibilityLabel("總資產與投入金額，點擊查看資產趨勢")
 
                     HStack {
                         Text("本月收支")
@@ -280,6 +327,10 @@ private struct OverviewView: View {
             }
             .sheet(isPresented: $showInsuranceSheet) { InsuranceView().preferredColorScheme(.dark) }
             .sheet(isPresented: $showNotificationsSheet) { NotificationsView().preferredColorScheme(.dark) }
+            .sheet(isPresented: $showAssetHistory) {
+                AssetHistoryView(points: assetHistory, currentMarketValue: investmentMarketValue, currentInvested: totalInvested)
+                    .preferredColorScheme(.dark)
+            }
             .toolbarColorScheme(.dark, for: .navigationBar)
             .refreshable { await loadMonth(); await ReminderScheduler.refresh(client: client) }
             .task {
@@ -338,7 +389,7 @@ private struct OverviewView: View {
             async let cashRows: [OverviewWalletAccount] = client.from("wallet_accounts")
                 .select("balance,currency_code").eq("is_active", value: true).execute().value
             async let investmentRows: [OverviewInvestment] = client.from("investments")
-                .select("asset_type,currency_code,quantity,manual_price,latest_price")
+                .select("asset_type,currency_code,quantity,manual_price,latest_price,cost_basis")
                 .eq("is_archived", value: false).execute().value
             async let chargeRows: [OverviewCardAmount] = client.from("transaction_splits")
                 .select("amount").eq("payment_method", value: "credit_card").execute().value
@@ -350,11 +401,81 @@ private struct OverviewView: View {
             investments = i
             cardCharges = ch
             cardPayments = p
+            await refreshAssetHistory(userID: userID, investments: i)
         } catch is CancellationError {
             // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
             return
         } catch {
             errorMessage = "讀取財務總覽失敗：\(error.localizedDescription)"
+        }
+    }
+
+    private func refreshAssetHistory(userID: UUID, investments: [OverviewInvestment]) async {
+        let portfolio = investments.filter { $0.currencyCode == "TWD" }
+        let market = portfolio.reduce(0) { $0 + $1.marketValue }
+        let invested = portfolio.reduce(0) { $0 + ($1.costBasis ?? 0) }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = .current
+        formatter.dateFormat = "yyyy-MM-dd"
+        let payload = AssetValueHistoryPayload(user_id: userID, as_of_date: formatter.string(from: .now), market_value: market, invested_amount: invested)
+        do {
+            try await client.from("asset_value_history").upsert(payload, onConflict: "user_id,as_of_date").execute()
+            assetHistory = try await client.from("asset_value_history")
+                .select("id,as_of_date,market_value,invested_amount")
+                .eq("user_id", value: userID.uuidString)
+                .order("as_of_date", ascending: true)
+                .execute().value
+        } catch {
+            // History is supplemental; keep the live overview available if it cannot be saved.
+        }
+    }
+}
+
+private struct AssetHistoryView: View {
+    let points: [AssetValueHistoryPoint]
+    let currentMarketValue: Double
+    let currentInvested: Double
+    @Environment(\\.dismiss) private var dismiss
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
+    }
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    HStack(spacing: 18) {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("市值").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            Text(money(currentMarketValue)).font(.headline).foregroundStyle(AppTheme.profit)
+                        }
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("總投入").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            Text(money(currentInvested)).font(.headline).foregroundStyle(AppTheme.champagne)
+                        }
+                    }
+                    Chart {
+                        ForEach(points) { point in
+                            LineMark(x: .value("日期", point.date), y: .value("總投入", point.investedAmount), series: .value("類別", "總投入"))
+                                .foregroundStyle(AppTheme.champagne).lineStyle(StrokeStyle(lineWidth: 2.5))
+                            LineMark(x: .value("日期", point.date), y: .value("市值", point.marketValue), series: .value("類別", "市值"))
+                                .foregroundStyle(AppTheme.profit).lineStyle(StrokeStyle(lineWidth: 2.5))
+                        }
+                    }
+                    .frame(height: 260)
+                    .chartLegend(position: .bottom, alignment: .center)
+                    .chartYAxis { AxisMarks(position: .leading) }
+                    if points.count < 2 {
+                        Text("資產趨勢會從今天開始累積。每天開啟 App 時會更新一次紀錄；目前尚無足夠的歷史資料形成折線。")
+                            .font(.footnote).foregroundStyle(AppTheme.secondaryText)
+                    }
+                }
+                .padding(20)
+            }
+            .background(AppTheme.background.ignoresSafeArea())
+            .navigationTitle("資產趨勢")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.foregroundStyle(AppTheme.champagne) } }
         }
     }
 }

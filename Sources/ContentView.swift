@@ -546,3 +546,5 @@ private struct PlaceholderTabView: View {
 #Preview {
     ContentView()
 }
+
+// Asset history chart and daily snapshot support.

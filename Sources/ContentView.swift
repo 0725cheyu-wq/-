@@ -72,7 +72,7 @@ struct ManagementView: View {
     @State private var selectedPage: ManagementPage?
 
     private enum ManagementPage: String, CaseIterable, Identifiable {
-        case investments, wallet, insurance, notifications, reports, settings
+        case investments, wallet, insurance, notifications, pdf, settings
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -80,7 +80,7 @@ struct ManagementView: View {
             case .wallet: return "錢包管理"
             case .insurance: return "保險管理"
             case .notifications: return "通知中心"
-            case .reports: return "年／月報表與 PDF 備份"
+            case .pdf: return "PDF"
             case .settings: return "主頁顯示設定與帳號"
             }
         }
@@ -90,7 +90,7 @@ struct ManagementView: View {
             case .wallet: return "wallet.bifold"
             case .insurance: return "shield"
             case .notifications: return "envelope"
-            case .reports: return "chart.bar.doc.horizontal"
+            case .pdf: return "doc.richtext"
             case .settings: return "slider.horizontal.3"
             }
         }
@@ -149,7 +149,7 @@ struct ManagementView: View {
             InsuranceView()
         case .notifications:
             NotificationsView()
-        case .reports:
+        case .pdf:
             NavigationStack { ReportsView() }
         case .settings:
             SettingsView(onSignOut: onSignOut)

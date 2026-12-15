@@ -233,8 +233,8 @@ private struct OverviewView: View {
                         if showCash { AssetSummaryCard(title: "現金／銀行", symbol: "banknote", value: money(twdCash), detail: "僅統計 TWD 帳戶") { onNavigate(.wallet) } }
                         if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
-                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "尚未設定", detail: "目前沒有保險資料表") }
-                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") }
+                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "尚未設定", detail: "目前沒有保險資料表") { } }
+                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") { } }
                         if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") { onNavigate(.creditCards) } }
                     }
 

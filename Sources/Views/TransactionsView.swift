@@ -36,6 +36,15 @@ private struct TransactionWalletAccount: Decodable, Identifiable {
     }
 }
 
+private struct TransactionPaymentSplit: Decodable {
+    let transactionID: UUID
+    let paymentMethod: String
+    enum CodingKeys: String, CodingKey {
+        case transactionID = "transaction_id"
+        case paymentMethod = "payment_method"
+    }
+}
+
 private struct TransactionCreditCard: Decodable, Identifiable {
     let id: UUID
     let bankName: String
@@ -75,6 +84,7 @@ struct TransactionsView: View {
     @State private var transactions: [FinanceTransaction] = []
     @State private var walletAccounts: [TransactionWalletAccount] = []
     @State private var creditCards: [TransactionCreditCard] = []
+    @State private var creditCardTransactionIDs: Set<UUID> = []
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var showingEditor = false
@@ -120,9 +130,11 @@ struct TransactionsView: View {
                             ForEach(transactions) { transaction in
                                 transactionRow(transaction)
                                     .contentShape(Rectangle())
-                                    .onTapGesture {
-                                        editingTransaction = transaction
-                                        showingEditor = true
+                                     .onTapGesture {
+                                        if !creditCardTransactionIDs.contains(transaction.id) {
+                                            editingTransaction = transaction
+                                            showingEditor = true
+                                        }
                                     }
                                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                         Button(role: .destructive) {
@@ -130,20 +142,24 @@ struct TransactionsView: View {
                                         } label: {
                                             Label("刪除", systemImage: "trash")
                                         }
-                                        Button {
-                                            editingTransaction = transaction
-                                            showingEditor = true
-                                        } label: {
-                                            Label("編輯", systemImage: "pencil")
+                                        if !creditCardTransactionIDs.contains(transaction.id) {
+                                            Button {
+                                                editingTransaction = transaction
+                                                showingEditor = true
+                                            } label: {
+                                                Label("編輯", systemImage: "pencil")
+                                            }
+                                            .tint(AppTheme.champagne)
                                         }
-                                        .tint(AppTheme.champagne)
                                     }
                                     .contextMenu {
-                                        Button {
-                                            editingTransaction = transaction
-                                            showingEditor = true
-                                        } label: {
-                                            Label("編輯", systemImage: "pencil")
+                                        if !creditCardTransactionIDs.contains(transaction.id) {
+                                            Button {
+                                                editingTransaction = transaction
+                                                showingEditor = true
+                                            } label: {
+                                                Label("編輯", systemImage: "pencil")
+                                            }
                                         }
                                         Button(role: .destructive) {
                                             deletingTransaction = transaction
@@ -291,6 +307,11 @@ struct TransactionsView: View {
                 .execute()
                 .value
             transactions = rows
+            let splits: [TransactionPaymentSplit] = try await client.from("transaction_splits")
+                .select("transaction_id,payment_method")
+                .eq("payment_method", value: "credit_card")
+                .execute().value
+            creditCardTransactionIDs = Set(splits.map(\\.transactionID))
             let accounts: [TransactionWalletAccount] = try await client.from("wallet_accounts")
                 .select("id,name,balance,currency_code")
                 .eq("is_active", value: true)

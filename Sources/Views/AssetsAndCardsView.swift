@@ -598,9 +598,71 @@ private struct CreditCardPayload: Encodable {
     let due_day: Int?
 }
 
+private struct CardChargeRow: Decodable {
+    let creditCardID: UUID
+    let amount: Double
+    enum CodingKeys: String, CodingKey {
+        case creditCardID = "credit_card_id"
+        case amount
+    }
+}
+
+private struct CardPaymentRow: Decodable {
+    let creditCardID: UUID
+    let amount: Double
+    enum CodingKeys: String, CodingKey {
+        case creditCardID = "credit_card_id"
+        case amount
+    }
+}
+
+private struct CardWalletAccount: Decodable, Identifiable {
+    let id: UUID
+    let name: String
+    let balance: Double
+    let currencyCode: String
+    enum CodingKeys: String, CodingKey {
+        case id, name, balance
+        case currencyCode = "currency_code"
+    }
+}
+
+private struct CardPurchaseParams: Encodable {
+    let p_credit_card_id: UUID
+    let p_occurred_on: String
+    let p_name: String
+    let p_total_amount: Double
+    let p_note: String?
+}
+
+private struct CardPaymentParams: Encodable {
+    let p_credit_card_id: UUID
+    let p_wallet_account_id: UUID
+    let p_paid_on: String
+    let p_amount: Double
+    let p_note: String?
+}
+
+private enum CreditCardSheet: Identifiable {
+    case edit(CreditCardRecord?)
+    case purchase(CreditCardRecord)
+    case payment(CreditCardRecord)
+
+    var id: String {
+        switch self {
+        case .edit(let card): return "edit-\(card?.id.uuidString ?? "new")"
+        case .purchase(let card): return "purchase-\(card.id.uuidString)"
+        case .payment(let card): return "payment-\(card.id.uuidString)"
+        }
+    }
+}
+
 struct CreditCardsView: View {
     @State private var cards: [CreditCardRecord] = []
-    @State private var showingAdd = false
+    @State private var charges: [CardChargeRow] = []
+    @State private var payments: [CardPaymentRow] = []
+    @State private var walletAccounts: [CardWalletAccount] = []
+    @State private var activeSheet: CreditCardSheet?
     @State private var isLoading = true
     @State private var errorMessage: String?
     private let client = SupabaseConfig.client
@@ -612,92 +674,209 @@ struct CreditCardsView: View {
                     ProgressView("載入信用卡…")
                 } else if cards.isEmpty {
                     ContentUnavailableView("尚無信用卡", systemImage: "creditcard",
-                                           description: Text("點選右上角＋，新增銀行、卡片及帳單日期。"))
+                        description: Text("點選右上角＋，新增銀行、卡片及帳單日期。"))
                 } else {
                     ForEach(cards) { card in
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: 10) {
                             HStack {
-                                Text(card.cardName).font(.headline)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(card.cardName).font(.headline)
+                                    Text(card.bankName).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
+                                }
                                 Spacer()
                                 Text(card.lastFour.map { "•••• \($0)" } ?? "未填卡號")
-                                    .foregroundStyle(AppTheme.champagne)
+                                    .font(.caption).foregroundStyle(AppTheme.champagne)
                             }
-                            Text(card.bankName).font(.subheadline).foregroundStyle(AppTheme.secondaryText)
                             HStack {
-                                Text(card.closingDay.map { "結帳日：每月\($0)日" } ?? "未設定結帳日")
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("目前未繳").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                    Text(money(debt(for: card)))
+                                        .font(.title3.weight(.semibold))
+                                        .foregroundStyle(debt(for: card) > 0 ? AppTheme.loss : AppTheme.profit)
+                                }
                                 Spacer()
-                                Text(card.dueDay.map { "繳款日：每月\($0)日" } ?? "未設定繳款日")
-                            }.font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(card.closingDay.map { "結帳日 \(String($0)) 日" } ?? "未設定結帳日")
+                                    Text(card.dueDay.map { "繳款日 \(String($0)) 日" } ?? "未設定繳款日")
+                                }
+                                .font(.caption).foregroundStyle(AppTheme.secondaryText)
+                            }
+                            HStack(spacing: 8) {
+                                Button { activeSheet = .purchase(card) } label: {
+                                    Label("新增消費", systemImage: "plus.circle")
+                                }.buttonStyle(.bordered).tint(AppTheme.champagne)
+                                Button { activeSheet = .payment(card) } label: {
+                                    Label("繳款", systemImage: "banknote")
+                                }.buttonStyle(.bordered).tint(AppTheme.profit)
+                                Spacer()
+                                Button { activeSheet = .edit(card) } label: {
+                                    Image(systemName: "pencil")
+                                }.buttonStyle(.bordered).tint(.secondary)
+                            }
+                            .font(.caption)
                         }
-                        .padding(.vertical, 5)
+                        .padding(.vertical, 7)
                         .contextMenu {
-                            Button("刪除", role: .destructive) { Task { await delete(card) } }
+                            Button("編輯", systemImage: "pencil") { activeSheet = .edit(card) }
+                            Button("停用信用卡", systemImage: "archive", role: .destructive) {
+                                Task { await archive(card) }
+                            }
                         }
                     }
+                }
+                Section {
+                    Text("消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle("信用卡管理")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showingAdd = true } label: {
+                    Button { activeSheet = .edit(nil) } label: {
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(AppTheme.champagne)
                     }
                 }
             }
             .task { await load() }
             .refreshable { await load() }
-            .sheet(isPresented: $showingAdd) {
-                CreditCardEditor { bank, name, lastFour, closing, due in
-                    await add(bank: bank, name: name, lastFour: lastFour, closing: closing, due: due)
-                }.preferredColorScheme(.dark)
+            .sheet(item: $activeSheet) { sheet in
+                switch sheet {
+                case .edit(let card):
+                    CreditCardEditor(card: card) { id, bank, name, lastFour, closing, due in
+                        await saveCard(id: id, bank: bank, name: name, lastFour: lastFour, closing: closing, due: due)
+                    }.preferredColorScheme(.dark)
+                case .purchase(let card):
+                    CardPurchaseEditor(card: card) { name, amount, date, note in
+                        await recordPurchase(card: card, name: name, amount: amount, date: date, note: note)
+                    }.preferredColorScheme(.dark)
+                case .payment(let card):
+                    CardPaymentEditor(card: card, accounts: walletAccounts) { accountID, amount, date, note in
+                        await recordPayment(card: card, accountID: accountID, amount: amount, date: date, note: note)
+                    }.preferredColorScheme(.dark)
+                }
             }
             .alert("信用卡資料", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("知道了", role: .cancel) { errorMessage = nil }
             } message: { Text(errorMessage ?? "") }
         }
+        .tint(AppTheme.champagne)
+    }
+
+    private func debt(for card: CreditCardRecord) -> Double {
+        charges.filter { $0.creditCardID == card.id }.reduce(0) { $0 + $1.amount }
+        - payments.filter { $0.creditCardID == card.id }.reduce(0) { $0 + $1.amount }
+    }
+
+    private func money(_ value: Double) -> String {
+        value.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
     }
 
     @MainActor private func load() async {
         isLoading = true
         defer { isLoading = false }
         do {
-            let rows: [CreditCardRecord] = try await client.from("credit_cards")
+            async let cardRows: [CreditCardRecord] = client.from("credit_cards")
                 .select("id,bank_name,card_name,last_four,closing_day,due_day")
                 .eq("is_active", value: true).order("created_at", ascending: false).execute().value
-            cards = rows
-        } catch { errorMessage = "讀取信用卡失敗：\(error.localizedDescription)" }
+            async let chargeRows: [CardChargeRow] = client.from("transaction_splits")
+                .select("credit_card_id,amount").eq("payment_method", value: "credit_card").execute().value
+            async let paymentRows: [CardPaymentRow] = client.from("card_payments")
+                .select("credit_card_id,amount").execute().value
+            async let accountRows: [CardWalletAccount] = client.from("wallet_accounts")
+                .select("id,name,balance,currency_code").eq("is_active", value: true)
+                .order("created_at", ascending: true).execute().value
+            let (c, ch, p, a) = try await (cardRows, chargeRows, paymentRows, accountRows)
+            cards = c
+            charges = ch
+            payments = p
+            walletAccounts = a
+        } catch {
+            errorMessage = "讀取信用卡失敗：\(error.localizedDescription)"
+        }
     }
 
-    @MainActor private func add(bank: String, name: String, lastFour: String, closing: Int?, due: Int?) async -> Bool {
+    @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
             let payload = CreditCardPayload(user_id: userID, bank_name: bank, card_name: name,
                 last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due)
-            try await client.from("credit_cards").insert(payload).execute()
+            if let id {
+                try await client.from("credit_cards").update(payload).eq("id", value: id.uuidString).execute()
+            } else {
+                try await client.from("credit_cards").insert(payload).execute()
+            }
             await load()
             return true
-        } catch { errorMessage = "新增信用卡失敗：\(error.localizedDescription)"; return false }
+        } catch {
+            errorMessage = "儲存信用卡失敗：\(error.localizedDescription)"
+            return false
+        }
     }
 
-    @MainActor private func delete(_ card: CreditCardRecord) async {
+    @MainActor private func archive(_ card: CreditCardRecord) async {
         do {
-            try await client.from("credit_cards").delete().eq("id", value: card.id.uuidString).execute()
+            try await client.from("credit_cards").update(["is_active": false]).eq("id", value: card.id.uuidString).execute()
             await load()
-        } catch { errorMessage = "刪除信用卡失敗：\(error.localizedDescription)" }
+        } catch { errorMessage = "停用信用卡失敗：\(error.localizedDescription)" }
+    }
+
+    @MainActor private func recordPurchase(card: CreditCardRecord, name: String, amount: Double, date: Date, note: String) async -> Bool {
+        do {
+            let params = CardPurchaseParams(p_credit_card_id: card.id, p_occurred_on: Self.dateString(date),
+                p_name: name, p_total_amount: amount, p_note: note.isEmpty ? nil : note)
+            try await client.rpc("record_credit_card_purchase", params: params).execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "新增信用卡消費失敗：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @MainActor private func recordPayment(card: CreditCardRecord, accountID: UUID, amount: Double, date: Date, note: String) async -> Bool {
+        do {
+            let params = CardPaymentParams(p_credit_card_id: card.id, p_wallet_account_id: accountID,
+                p_paid_on: Self.dateString(date), p_amount: amount, p_note: note.isEmpty ? nil : note)
+            try await client.rpc("record_credit_card_payment", params: params).execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "信用卡繳款失敗：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    private static func dateString(_ date: Date) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: date)
     }
 }
 
 private struct CreditCardEditor: View {
-    let onSave: (String, String, String, Int?, Int?) async -> Bool
+    let card: CreditCardRecord?
+    let onSave: (UUID?, String, String, String, Int?, Int?) async -> Bool
     @Environment(\.dismiss) private var dismiss
-    @State private var bank = ""
-    @State private var name = ""
-    @State private var lastFour = ""
-    @State private var closing = ""
-    @State private var due = ""
+    @State private var bank: String
+    @State private var name: String
+    @State private var lastFour: String
+    @State private var closing: String
+    @State private var due: String
     @State private var error: String?
     @State private var saving = false
+
+    init(card: CreditCardRecord?, onSave: @escaping (UUID?, String, String, String, Int?, Int?) async -> Bool) {
+        self.card = card
+        self.onSave = onSave
+        _bank = State(initialValue: card?.bankName ?? "")
+        _name = State(initialValue: card?.cardName ?? "")
+        _lastFour = State(initialValue: card?.lastFour ?? "")
+        _closing = State(initialValue: card?.closingDay.map(String.init) ?? "")
+        _due = State(initialValue: card?.dueDay.map(String.init) ?? "")
+    }
 
     var body: some View {
         NavigationStack {
@@ -715,7 +894,7 @@ private struct CreditCardEditor: View {
                 if let error { Text(error).foregroundStyle(AppTheme.loss) }
             }
             .scrollContentBackground(.hidden).background(AppTheme.background)
-            .navigationTitle("新增信用卡").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(card == nil ? "新增信用卡" : "編輯信用卡").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -737,7 +916,117 @@ private struct CreditCardEditor: View {
             error = "結帳日及繳款日請輸入 1 到 31。"; return
         }
         saving = true
-        let ok = await onSave(b, n, lastFour, c, d)
+        let ok = await onSave(card?.id, b, n, lastFour, c, d)
+        saving = false
+        if ok { dismiss() }
+    }
+}
+
+private struct CardPurchaseEditor: View {
+    let card: CreditCardRecord
+    let onSave: (String, Double, Date, String) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var amount = ""
+    @State private var date = Date()
+    @State private var note = ""
+    @State private var error: String?
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("消費卡片") { LabeledContent("信用卡", value: "\(card.bankName) \(card.cardName)") }
+                Section("消費資料") {
+                    TextField("消費項目（例如：超市、餐廳）", text: $name)
+                    TextField("金額（新台幣）", text: $amount).keyboardType(.decimalPad)
+                    DatePicker("消費日期", selection: $date, displayedComponents: .date)
+                    TextField("備註（選填）", text: $note, axis: .vertical).lineLimit(2...4)
+                }
+                if let error { Text(error).foregroundStyle(AppTheme.loss) }
+            }
+            .scrollContentBackground(.hidden).background(AppTheme.background)
+            .navigationTitle("新增信用卡消費").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }.disabled(saving)
+                }
+            }
+        }.tint(AppTheme.champagne)
+    }
+
+    private func submit() async {
+        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clean.isEmpty else { error = "請輸入消費項目。"; return }
+        guard let value = Double(amount.replacingOccurrences(of: ",", with: "")), value > 0 else {
+            error = "請輸入大於 0 的有效金額。"; return
+        }
+        saving = true
+        let ok = await onSave(clean, value, date, note.trimmingCharacters(in: .whitespacesAndNewlines))
+        saving = false
+        if ok { dismiss() }
+    }
+}
+
+private struct CardPaymentEditor: View {
+    let card: CreditCardRecord
+    let accounts: [CardWalletAccount]
+    let onSave: (UUID, Double, Date, String) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var accountID: UUID?
+    @State private var amount = ""
+    @State private var date = Date()
+    @State private var note = ""
+    @State private var error: String?
+    @State private var saving = false
+
+    private var twdAccounts: [CardWalletAccount] { accounts.filter { $0.currencyCode == "TWD" } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("繳款信用卡") { LabeledContent("信用卡", value: "\(card.bankName) \(card.cardName)") }
+                Section("繳款資料") {
+                    if twdAccounts.isEmpty {
+                        Text("請先到「更多」→「錢包管理」新增 TWD 銀行或現金帳戶。")
+                            .foregroundStyle(AppTheme.loss)
+                    } else {
+                        Picker("扣款帳戶", selection: $accountID) {
+                            ForEach(twdAccounts) { account in
+                                Text("\(account.name)（餘額 \(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
+                                    .tag(Optional(account.id))
+                            }
+                        }
+                    }
+                    TextField("繳款金額（新台幣）", text: $amount).keyboardType(.decimalPad)
+                    DatePicker("繳款日期", selection: $date, displayedComponents: .date)
+                    TextField("備註（選填）", text: $note, axis: .vertical).lineLimit(2...4)
+                }
+                if let error { Text(error).foregroundStyle(AppTheme.loss) }
+            }
+            .scrollContentBackground(.hidden).background(AppTheme.background)
+            .navigationTitle("信用卡繳款").navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }
+                        .disabled(saving || twdAccounts.isEmpty || accountID == nil)
+                }
+            }
+            .onAppear { if accountID == nil { accountID = twdAccounts.first?.id } }
+        }.tint(AppTheme.champagne)
+    }
+
+    private func submit() async {
+        guard let id = accountID, twdAccounts.contains(where: { $0.id == id }) else {
+            error = "請選擇 TWD 扣款帳戶。"; return
+        }
+        guard let value = Double(amount.replacingOccurrences(of: ",", with: "")), value > 0 else {
+            error = "請輸入大於 0 的有效金額。"; return
+        }
+        saving = true
+        let ok = await onSave(id, value, date, note.trimmingCharacters(in: .whitespacesAndNewlines))
         saving = false
         if ok { dismiss() }
     }

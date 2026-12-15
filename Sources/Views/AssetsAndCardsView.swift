@@ -69,8 +69,26 @@ struct InvestmentsView: View {
                                 .foregroundStyle(AppTheme.secondaryText)
                             }
                             .padding(.vertical, 4)
+                            .contentShape(Rectangle())
+                            .onTapGesture { editingItem = item }
+                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                Button(role: .destructive) {
+                                    Task { await delete(item) }
+                                } label: {
+                                    Label("刪除", systemImage: "trash")
+                                }
+                                Button {
+                                    editingItem = item
+                                } label: {
+                                    Label("編輯", systemImage: "pencil")
+                                }
+                                .tint(AppTheme.champagne)
+                            }
                             .contextMenu {
-                                Button("刪除", role: .destructive) { Task { await delete(item) } }
+                                Button("編輯", systemImage: "pencil") { editingItem = item }
+                                Button("刪除", systemImage: "trash", role: .destructive) {
+                                    Task { await delete(item) }
+                                }
                             }
                         }
                     }

@@ -258,9 +258,9 @@ struct ReportsView: View {
             var y: CGFloat = 42
             let left: CGFloat = 36
             let width: CGFloat = 523
-            func draw(_ text: String, font: UIFont = bodyFont, height: CGFloat = 18) {
+            func draw(_ text: String, font: UIFont? = nil, height: CGFloat = 18) {
                 let rect = CGRect(x: left, y: y, width: width, height: height)
-                (text as NSString).draw(in: rect, withAttributes: attributes(font))
+                (text as NSString).draw(in: rect, withAttributes: attributes(font ?? bodyFont))
                 y += height
                 if y > 790 {
                     context.beginPage()

@@ -53,7 +53,7 @@ struct ContentView: View {
                 case .wallet: WalletView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
                 }
             }
-            ManagementView(onSignOut: onSignOut).tabItem { Label("更多", systemImage: "ellipsis.circle") }.tag("management")
+            ManagementView(onSignOut: onSignOut).tabItem { Label("More", systemImage: "ellipsis.circle") }.tag("management")
         }
         .tint(AppTheme.champagne)
     }
@@ -106,7 +106,7 @@ struct ManagementView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle("管理")
+            .navigationTitle("更多")
         }
     }
 }

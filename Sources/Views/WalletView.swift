@@ -233,7 +233,7 @@ private struct WalletAccountEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
+                    Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回")
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }

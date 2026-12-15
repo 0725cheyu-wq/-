@@ -107,7 +107,7 @@ struct NotificationsView: View {
             }
             items = result.sorted { $0.dueDate < $1.dueDate }
             await ReminderScheduler.refresh(client: client)
-        } catch { error = "讀取通知失敗：\(error.localizedDescription)" }
+        } catch { self.error = "讀取通知失敗：\(error.localizedDescription)" }
     }
 
     private func parse(_ value: String) -> Date? {

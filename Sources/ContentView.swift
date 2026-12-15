@@ -16,12 +16,10 @@ struct ContentView: View {
             TransactionsView()
                 .tabItem { Label("收支", systemImage: "list.bullet.rectangle") }
 
-            PlaceholderTabView(title: "投資", symbol: "chart.line.uptrend.xyaxis",
-                               message: "下一階段建立台股、美股、ETF 與加密貨幣持倉。")
+            InvestmentsView()
                 .tabItem { Label("投資", systemImage: "chart.line.uptrend.xyaxis") }
 
-            PlaceholderTabView(title: "信用卡", symbol: "creditcard",
-                               message: "下一階段建立多張信用卡、帳單與部分繳款管理。")
+            CreditCardsView()
                 .tabItem { Label("信用卡", systemImage: "creditcard") }
 
             SettingsView(onSignOut: onSignOut)
@@ -171,16 +169,18 @@ private struct OverviewView: View {
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd"
         do {
+            let userID = try await client.auth.session.user.id
             let result: [OverviewTransaction] = try await client
                 .from("transactions")
                 .select("kind,total_amount,occurred_on")
+                .eq("user_id", value: userID.uuidString)
                 .gte("occurred_on", value: formatter.string(from: start))
                 .lt("occurred_on", value: formatter.string(from: nextMonth))
                 .execute()
                 .value
             rows = result
         } catch {
-            errorMessage = "讀取本月收支失敗：\\(error.localizedDescription)"
+            errorMessage = "讀取本月收支失敗：\(error.localizedDescription)"
         }
     }
 }

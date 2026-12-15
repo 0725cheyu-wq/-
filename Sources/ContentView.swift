@@ -1,29 +1,56 @@
 import SwiftUI
 import Supabase
 
+enum NavigationFeature: String, CaseIterable, Identifiable {
+    case transactions, investments, creditCards, wallet
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .transactions: return "收支"
+        case .investments: return "投資"
+        case .creditCards: return "信用卡"
+        case .wallet: return "錢包"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .transactions: return "list.bullet.rectangle"
+        case .investments: return "chart.line.uptrend.xyaxis"
+        case .creditCards: return "creditcard"
+        case .wallet: return "wallet.bifold"
+        }
+    }
+    static let defaultOrder = allCases
+    static func decodeOrder(_ raw: String) -> [NavigationFeature] {
+        let saved = raw.split(separator: ",").compactMap { NavigationFeature(rawValue: String($0)) }
+        return saved + allCases.filter { !saved.contains($0) }
+    }
+    static func decodeEnabled(_ raw: String) -> Set<NavigationFeature> {
+        Set(raw.split(separator: ",").compactMap { NavigationFeature(rawValue: String($0)) })
+    }
+}
+
 struct ContentView: View {
     let onSignOut: () -> Void
-
-    init(onSignOut: @escaping () -> Void = {}) {
-        self.onSignOut = onSignOut
+    @AppStorage("navigation.enabledFeatures") private var enabledRaw = "transactions,investments,creditCards,wallet"
+    @AppStorage("navigation.featureOrder") private var orderRaw = "transactions,investments,creditCards,wallet"
+    init(onSignOut: @escaping () -> Void = {}) { self.onSignOut = onSignOut }
+    private var visibleFeatures: [NavigationFeature] {
+        let enabled = NavigationFeature.decodeEnabled(enabledRaw)
+        return NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }
     }
-
     var body: some View {
         TabView {
-            OverviewView()
-                .tabItem { Label("總覽", systemImage: "square.grid.2x2") }
-
-            TransactionsView()
-                .tabItem { Label("收支", systemImage: "list.bullet.rectangle") }
-
-            InvestmentsView()
-                .tabItem { Label("投資", systemImage: "chart.line.uptrend.xyaxis") }
-
-            CreditCardsView()
-                .tabItem { Label("信用卡", systemImage: "creditcard") }
-
-            MoreView(onSignOut: onSignOut)
-                .tabItem { Label("更多", systemImage: "ellipsis.circle") }
+            OverviewView().tabItem { Label("總覽", systemImage: "square.grid.2x2") }
+            ForEach(visibleFeatures) { feature in
+                switch feature {
+                case .transactions: TransactionsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
+                case .investments: InvestmentsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
+                case .creditCards: CreditCardsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
+                case .wallet: WalletView().tabItem { Label(feature.title, systemImage: feature.symbol) }
+                }
+            }
+            MoreView(onSignOut: onSignOut).tabItem { Label("更多", systemImage: "ellipsis.circle") }
         }
         .tint(AppTheme.champagne)
     }

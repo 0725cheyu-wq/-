@@ -1,4 +1,5 @@
 import SwiftUI
+import Supabase
 
 struct ContentView: View {
     let onSignOut: () -> Void
@@ -10,54 +11,96 @@ struct ContentView: View {
     var body: some View {
         TabView {
             OverviewView()
-                .tabItem {
-                    Label("總覽", systemImage: "square.grid.2x2")
-                }
+                .tabItem { Label("總覽", systemImage: "square.grid.2x2") }
 
             TransactionsView()
-                .tabItem {
-                    Label("收支", systemImage: "list.bullet.rectangle")
-                }
+                .tabItem { Label("收支", systemImage: "list.bullet.rectangle") }
 
             PlaceholderTabView(title: "投資", symbol: "chart.line.uptrend.xyaxis",
                                message: "下一階段建立台股、美股、ETF 與加密貨幣持倉。")
-                .tabItem {
-                    Label("投資", systemImage: "chart.line.uptrend.xyaxis")
-                }
+                .tabItem { Label("投資", systemImage: "chart.line.uptrend.xyaxis") }
 
             PlaceholderTabView(title: "信用卡", symbol: "creditcard",
                                message: "下一階段建立多張信用卡、帳單與部分繳款管理。")
-                .tabItem {
-                    Label("信用卡", systemImage: "creditcard")
-                }
+                .tabItem { Label("信用卡", systemImage: "creditcard") }
 
             SettingsView(onSignOut: onSignOut)
-                .tabItem {
-                    Label("設定", systemImage: "gearshape")
-                }
+                .tabItem { Label("設定", systemImage: "gearshape") }
         }
         .tint(AppTheme.champagne)
     }
 }
 
+private struct OverviewTransaction: Decodable {
+    let kind: String
+    let totalAmount: Double
+    let occurredOn: String
+
+    enum CodingKeys: String, CodingKey {
+        case kind
+        case totalAmount = "total_amount"
+        case occurredOn = "occurred_on"
+    }
+}
+
 private struct OverviewView: View {
+    @State private var rows: [OverviewTransaction] = []
+    @State private var isLoading = true
+    @State private var errorMessage: String?
+    private let client = SupabaseConfig.client
+
+    private var income: Double {
+        rows.filter { $0.kind == "income" }.reduce(0) { $0 + $1.totalAmount }
+    }
+
+    private var expense: Double {
+        rows.filter { $0.kind == "expense" }.reduce(0) { $0 + $1.totalAmount }
+    }
+
+    private var monthTitle: String {
+        Date.now.formatted(.dateTime.year().month(.wide))
+    }
+
     var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
+                VStack(alignment: .leading, spacing: 18) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("總資產")
                             .font(.subheadline)
                             .foregroundStyle(AppTheme.secondaryText)
-                        Text("尚未建立資料")
-                            .font(.system(size: 30, weight: .semibold, design: .rounded))
+                        Text("尚未建立資產資料")
+                            .font(.system(size: 25, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("完成資產資料設定後，這裡會顯示你的財務概況。")
+                        Text("完成現金、投資與信用卡資料設定後，這裡就能統計淨資產。")
                             .font(.footnote)
                             .foregroundStyle(AppTheme.secondaryText)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(20)
+                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
+
+                    HStack {
+                        Text("本月收支")
+                            .font(.headline)
+                            .foregroundStyle(AppTheme.champagne)
+                        Spacer()
+                        Text(monthTitle)
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.secondaryText)
+                    }
+
+                    HStack(spacing: 10) {
+                        monthlyCard(title: "本月收入", amount: income, color: AppTheme.profit, symbol: "arrow.down.left")
+                        monthlyCard(title: "本月支出", amount: expense, color: AppTheme.loss, symbol: "arrow.up.right")
+                    }
+
+                    VStack(spacing: 14) {
+                        SummaryRow(title: "本月結餘", value: money(income - expense),
+                                   color: income >= expense ? AppTheme.profit : AppTheme.loss)
+                        SummaryRow(title: "本月紀錄", value: "\(rows.count) 筆", color: .white)
+                    }
+                    .padding(18)
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
 
                     Text("資產分類")
@@ -73,27 +116,71 @@ private struct OverviewView: View {
                         AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", isLiability: true)
                     }
 
-                    Text("收支概況")
-                        .font(.headline)
-                        .foregroundStyle(AppTheme.champagne)
-
-                    VStack(spacing: 14) {
-                        SummaryRow(title: "本月收入", value: "尚無資料", color: AppTheme.profit)
-                        SummaryRow(title: "本月支出", value: "尚無資料", color: AppTheme.loss)
-                        SummaryRow(title: "本月結餘", value: "尚無資料", color: .white)
+                    if isLoading {
+                        ProgressView("正在更新本月收支…")
+                            .tint(AppTheme.champagne)
+                            .frame(maxWidth: .infinity)
                     }
-                    .padding(18)
-                    .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
-
-                    Text("收支紀錄可在「收支」分頁新增及管理。")
-                        .font(.caption)
-                        .foregroundStyle(AppTheme.secondaryText)
                 }
                 .padding()
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("財務總覽")
             .toolbarColorScheme(.dark, for: .navigationBar)
+            .refreshable { await loadMonth() }
+            .task { await loadMonth() }
+            .alert("總覽資料", isPresented: Binding(
+                get: { errorMessage != nil },
+                set: { if !$0 { errorMessage = nil } }
+            )) {
+                Button("知道了", role: .cancel) { errorMessage = nil }
+            } message: {
+                Text(errorMessage ?? "")
+            }
+        }
+    }
+
+    private func monthlyCard(title: String, amount: Double, color: Color, symbol: String) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label(title, systemImage: symbol)
+                .font(.subheadline)
+                .foregroundStyle(color)
+            Text(money(amount))
+                .font(.system(size: 19, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(15)
+        .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private func money(_ amount: Double) -> String {
+        amount.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
+    }
+
+    @MainActor
+    private func loadMonth() async {
+        isLoading = true
+        defer { isLoading = false }
+        let calendar = Calendar(identifier: .gregorian)
+        let start = calendar.date(from: calendar.dateComponents([.year, .month], from: .now)) ?? .now
+        guard let nextMonth = calendar.date(byAdding: .month, value: 1, to: start) else { return }
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd"
+        do {
+            let result: [OverviewTransaction] = try await client
+                .from("transactions")
+                .select("kind,total_amount,occurred_on")
+                .gte("occurred_on", value: formatter.string(from: start))
+                .lt("occurred_on", value: formatter.string(from: nextMonth))
+                .execute()
+                .value
+            rows = result
+        } catch {
+            errorMessage = "讀取本月收支失敗：\\(error.localizedDescription)"
         }
     }
 }
@@ -111,7 +198,7 @@ private struct AssetSummaryCard: View {
             Text(title)
                 .font(.subheadline)
                 .foregroundStyle(.white)
-            Text("尚無資料")
+            Text("尚未建立資料")
                 .font(.caption)
                 .foregroundStyle(AppTheme.secondaryText)
         }
@@ -128,12 +215,9 @@ private struct SummaryRow: View {
 
     var body: some View {
         HStack {
-            Text(title)
-                .foregroundStyle(AppTheme.secondaryText)
+            Text(title).foregroundStyle(AppTheme.secondaryText)
             Spacer()
-            Text(value)
-                .foregroundStyle(color)
-                .fontWeight(.medium)
+            Text(value).foregroundStyle(color).fontWeight(.medium)
         }
     }
 }

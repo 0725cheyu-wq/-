@@ -9,12 +9,16 @@ private struct InvestmentRecord: Decodable, Identifiable {
     let currencyCode: String
     let manualPrice: Double?
     let latestPrice: Double?
+    let quantity: Double?
+    let costBasis: Double?
     enum CodingKeys: String, CodingKey {
         case id, name, symbol
         case assetType = "asset_type"
         case currencyCode = "currency_code"
         case manualPrice = "manual_price"
         case latestPrice = "latest_price"
+        case quantity
+        case costBasis = "cost_basis"
     }
     var displayPrice: Double? { latestPrice ?? manualPrice }
 }
@@ -26,11 +30,14 @@ private struct InvestmentPayload: Encodable {
     let name: String
     let currency_code: String
     let manual_price: Double?
+    let quantity: Double
+    let cost_basis: Double
 }
 
 struct InvestmentsView: View {
     @State private var items: [InvestmentRecord] = []
     @State private var showingAdd = false
+    @State private var editingItem: InvestmentRecord?
     @State private var errorMessage: String?
     @State private var isLoading = true
     private let client = SupabaseConfig.client
@@ -87,8 +94,21 @@ struct InvestmentsView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showingAdd) {
-                InvestmentEditor { name, type, symbol, currency, price in
-                    await add(name: name, type: type, symbol: symbol, currency: currency, price: price)
+                InvestmentEditor { id, name, type, symbol, currency, price, quantity, costBasis in
+                    if let id {
+                        return await update(id: id, name: name, type: type, symbol: symbol,
+                                            currency: currency, price: price, quantity: quantity, costBasis: costBasis)
+                    }
+                    return await add(name: name, type: type, symbol: symbol, currency: currency,
+                                     price: price, quantity: quantity, costBasis: costBasis)
+                }
+                .preferredColorScheme(.dark)
+            }
+            .sheet(item: $editingItem) { item in
+                InvestmentEditor(existing: item) { id, name, type, symbol, currency, price, quantity, costBasis in
+                    guard let id else { return false }
+                    return await update(id: id, name: name, type: type, symbol: symbol,
+                                        currency: currency, price: price, quantity: quantity, costBasis: costBasis)
                 }
                 .preferredColorScheme(.dark)
             }
@@ -103,22 +123,38 @@ struct InvestmentsView: View {
         defer { isLoading = false }
         do {
             let rows: [InvestmentRecord] = try await client.from("investments")
-                .select("id,asset_type,symbol,name,currency_code,manual_price,latest_price")
+                .select("id,asset_type,symbol,name,currency_code,manual_price,latest_price,quantity,cost_basis")
                 .eq("is_archived", value: false)
                 .order("created_at", ascending: false).execute().value
             items = rows
         } catch { errorMessage = "讀取投資資料失敗：\(error.localizedDescription)" }
     }
 
-    @MainActor private func add(name: String, type: String, symbol: String, currency: String, price: Double?) async -> Bool {
+    @MainActor private func add(name: String, type: String, symbol: String, currency: String,
+                                price: Double?, quantity: Double, costBasis: Double) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
             let payload = InvestmentPayload(user_id: userID, asset_type: type,
-                symbol: symbol.isEmpty ? nil : symbol, name: name, currency_code: currency, manual_price: price)
+                symbol: symbol.isEmpty ? nil : symbol, name: name, currency_code: currency,
+                manual_price: price, quantity: quantity, cost_basis: costBasis)
             try await client.from("investments").insert(payload).execute()
             await load()
             return true
         } catch { errorMessage = "新增投資標的失敗：\(error.localizedDescription)"; return false }
+    }
+
+    @MainActor private func update(id: UUID, name: String, type: String, symbol: String,
+                                   currency: String, price: Double?, quantity: Double, costBasis: Double) async -> Bool {
+        do {
+            let payload = InvestmentUpdatePayload(asset_type: type, symbol: symbol.isEmpty ? nil : symbol,
+                name: name, currency_code: currency, manual_price: price, quantity: quantity, cost_basis: costBasis)
+            try await client.from("investments").update(payload).eq("id", value: id.uuidString).execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "修改投資資料失敗：\\(error.localizedDescription)"
+            return false
+        }
     }
 
     @MainActor private func delete(_ item: InvestmentRecord) async {
@@ -129,16 +165,42 @@ struct InvestmentsView: View {
     }
 }
 
+private struct InvestmentUpdatePayload: Encodable {
+    let asset_type: String
+    let symbol: String?
+    let name: String
+    let currency_code: String
+    let manual_price: Double?
+    let quantity: Double
+    let cost_basis: Double
+}
+
 private struct InvestmentEditor: View {
-    let onSave: (String, String, String, String, Double?) async -> Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var name = ""
-    @State private var type = "tw_stock"
-    @State private var symbol = ""
-    @State private var currency = "TWD"
-    @State private var price = ""
+    let existing: InvestmentRecord?
+    let onSave: (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool
+    @Environment(\\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var type: String
+    @State private var symbol: String
+    @State private var currency: String
+    @State private var price: String
+    @State private var quantity: String
+    @State private var costBasis: String
     @State private var error: String?
     @State private var saving = false
+
+    init(existing: InvestmentRecord? = nil,
+         onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool) {
+        self.existing = existing
+        self.onSave = onSave
+        _name = State(initialValue: existing?.name ?? "")
+        _type = State(initialValue: existing?.assetType ?? "tw_stock")
+        _symbol = State(initialValue: existing?.symbol ?? "")
+        _currency = State(initialValue: existing?.currencyCode ?? "TWD")
+        _price = State(initialValue: existing?.manualPrice.map(String.init) ?? "")
+        _quantity = State(initialValue: existing?.quantity.map(String.init) ?? "0")
+        _costBasis = State(initialValue: existing?.costBasis.map(String.init) ?? "0")
+    }
 
     var body: some View {
         NavigationStack {
@@ -160,10 +222,15 @@ private struct InvestmentEditor: View {
                     }
                     TextField("手動價格（選填）", text: $price).keyboardType(.decimalPad)
                 }
+                Section("持有資料（手動調整不影響錢包）") {
+                    TextField("持有股數", text: $quantity).keyboardType(.decimalPad)
+                    TextField("投入成本", text: $costBasis).keyboardType(.decimalPad)
+                }
                 if let error { Text(error).foregroundStyle(AppTheme.loss) }
             }
             .scrollContentBackground(.hidden).background(AppTheme.background)
-            .navigationTitle("新增投資標的").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(existing == nil ? "新增投資標的" : "編輯投資標的")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -176,10 +243,19 @@ private struct InvestmentEditor: View {
     private func submit() async {
         let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !cleanName.isEmpty else { error = "請輸入投資標的名稱。"; return }
-        let parsed = price.isEmpty ? nil : Double(price.replacingOccurrences(of: ",", with: ""))
-        if !price.isEmpty && (parsed == nil || parsed! < 0) { error = "價格格式不正確。"; return }
+        let priceValue = price.isEmpty ? nil : Double(price.replacingOccurrences(of: ",", with: ""))
+        let quantityValue = Double(quantity.replacingOccurrences(of: ",", with: ""))
+        let costValue = Double(costBasis.replacingOccurrences(of: ",", with: ""))
+        guard (price.isEmpty || (priceValue != nil && priceValue! >= 0)),
+              let quantityValue, quantityValue >= 0,
+              let costValue, costValue >= 0 else {
+            error = "價格、股數或投入成本格式不正確。"
+            return
+        }
         saving = true
-        let ok = await onSave(cleanName, type, symbol.trimmingCharacters(in: .whitespacesAndNewlines), currency, parsed)
+        let ok = await onSave(existing?.id, cleanName, type,
+            symbol.trimmingCharacters(in: .whitespacesAndNewlines), currency,
+            priceValue, quantityValue, costValue)
         saving = false
         if ok { dismiss() }
     }

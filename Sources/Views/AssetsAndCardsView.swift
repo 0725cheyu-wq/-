@@ -430,16 +430,24 @@ private struct InvestmentEditor: View {
                         Text("基金").tag("fund")
                         Text("其他").tag("other")
                     }
+                    .pickerStyle(.menu)
+                    .tint(AppTheme.champagne)
+                    .listRowBackground(AppTheme.surface)
                     Picker("幣別", selection: $currency) {
                         Text("TWD").tag("TWD"); Text("USD").tag("USD"); Text("HKD").tag("HKD")
                     }
+                    .pickerStyle(.menu)
+                    .tint(AppTheme.champagne)
+                    .listRowBackground(AppTheme.surface)
                     TextField("手動價格（選填）", text: $price)
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
                         .foregroundStyle(.white)
                         .listRowBackground(AppTheme.background.opacity(0.9))
                 }
-                Section("持有資料（手動調整不影響錢包）") {
+                Section {
+                    Text("此區固定顯示，可隨時調整持有股數與投入成本；不會改動錢包餘額。")
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                     TextField("持有股數", text: $quantity)
                         .keyboardType(.decimalPad)
                         .textFieldStyle(.roundedBorder)
@@ -450,7 +458,7 @@ private struct InvestmentEditor: View {
                         .textFieldStyle(.roundedBorder)
                         .foregroundStyle(.white)
                         .listRowBackground(AppTheme.background.opacity(0.9))
-                }
+                } header: { Text("持有資料") }
                 if let error { Text(error).foregroundStyle(AppTheme.loss) }
             }
             .scrollContentBackground(.hidden).background(AppTheme.background)

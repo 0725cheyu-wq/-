@@ -171,12 +171,12 @@ struct InsuranceView: View {
         } catch { self.error = "刪除保單失敗：\(error.localizedDescription)" }
     }
 
-    fileprivate static func dateString(_ date: Date) -> String {
+    filefileprivate static func dateString(_ date: Date) -> String {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"
         return f.string(from: date)
     }
-    fileprivate static func parseDate(_ value: String) -> Date? {
+    filefileprivate static func parseDate(_ value: String) -> Date? {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"
         return f.date(from: value)
@@ -219,10 +219,10 @@ private struct InsuranceEditor: View {
         _amount = State(initialValue: policy.map { String($0.premiumAmount) } ?? "")
         _currency = State(initialValue: policy?.currencyCode ?? "TWD")
         _cycle = State(initialValue: policy?.paymentCycle ?? "annual")
-        _nextDate = State(initialValue: policy.flatMap { InsurancePolicy.parseDate($0.nextPaymentDate) } ?? .now)
-        _coverage = State(initialValue: policy?.coverageAmount.map(String.init) ?? "")
-        _start = State(initialValue: policy?.coverageStart.flatMap(InsurancePolicy.parseDate) ?? .now)
-        _end = State(initialValue: policy?.coverageEnd.flatMap(InsurancePolicy.parseDate) ?? .now)
+        _nextDate = State(initialValue: policy.flatMap { InsuranceView.parseDate($0.nextPaymentDate) } ?? .now)
+        _coverage = State(initialValue: policy?.coverageAmount.map { String($0) } ?? "")
+        _start = State(initialValue: policy?.coverageStart.flatMap(InsuranceView.parseDate) ?? .now)
+        _end = State(initialValue: policy?.coverageEnd.flatMap(InsuranceView.parseDate) ?? .now)
         _note = State(initialValue: policy?.note ?? "")
         _hasStart = State(initialValue: policy?.coverageStart != nil)
         _hasEnd = State(initialValue: policy?.coverageEnd != nil)
@@ -306,7 +306,7 @@ enum ReminderScheduler {
         let existing = await center.pendingNotificationRequests()
         center.removePendingNotificationRequests(withIdentifiers: existing.map(\.identifier).filter { $0.hasPrefix("insurance-") || $0.hasPrefix("carddue-") })
         for p in policies {
-            guard let due = InsurancePolicy.parseDate(p.nextPaymentDate),
+            guard let due = InsuranceView.parseDate(p.nextPaymentDate),
                   let reminder = Calendar.current.date(byAdding: .day, value: -3, to: due) else { continue }
             await schedule(center, id: "insurance-\(p.id)", title: "保險扣款提醒",
                 body: "\(p.policyName) 將於 \(p.nextPaymentDate) 扣款，金額 \(p.premiumAmount.formatted()) \(p.currencyCode)。",
@@ -316,7 +316,7 @@ enum ReminderScheduler {
             guard let day = card.dueDay, let due = nextDueDate(day: day),
                   let reminder = Calendar.current.date(byAdding: .day, value: -3, to: due) else { continue }
             await schedule(center, id: "carddue-\(card.id)", title: "信用卡繳款提醒",
-                body: "\(card.bankName) \(card.cardName) 預計於 \(InsurancePolicy.dateString(due)) 到期繳款。",
+                body: "\(card.bankName) \(card.cardName) 預計於 \(InsuranceView.dateString(due)) 到期繳款。",
                 date: reminder)
         }
     }

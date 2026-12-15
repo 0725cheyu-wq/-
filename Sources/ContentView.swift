@@ -14,8 +14,7 @@ struct ContentView: View {
                     Label("總覽", systemImage: "square.grid.2x2")
                 }
 
-            PlaceholderTabView(title: "收支", symbol: "arrow.left.arrow.right",
-                               message: "下一階段建立每日交易與分類預算。")
+            TransactionsView()
                 .tabItem {
                     Label("收支", systemImage: "list.bullet.rectangle")
                 }
@@ -86,7 +85,7 @@ private struct OverviewView: View {
                     .padding(18)
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
 
-                    Text("目前畫面為初始介面，尚未連接資料庫或行情服務。")
+                    Text("收支紀錄可在「收支」分頁新增及管理。")
                         .font(.caption)
                         .foregroundStyle(AppTheme.secondaryText)
                 }

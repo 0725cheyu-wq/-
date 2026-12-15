@@ -19,16 +19,37 @@ struct ContentView: View {
             InvestmentsView()
                 .tabItem { Label("投資", systemImage: "chart.line.uptrend.xyaxis") }
 
-            WalletView()
-                .tabItem { Label("錢包", systemImage: "wallet.bifold") }
-
             CreditCardsView()
                 .tabItem { Label("信用卡", systemImage: "creditcard") }
 
-            SettingsView(onSignOut: onSignOut)
-                .tabItem { Label("設定", systemImage: "gearshape") }
+            MoreView(onSignOut: onSignOut)
+                .tabItem { Label("更多", systemImage: "ellipsis.circle") }
         }
         .tint(AppTheme.champagne)
+    }
+}
+
+struct MoreView: View {
+    let onSignOut: () -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                NavigationLink {
+                    WalletView()
+                } label: {
+                    Label("錢包管理", systemImage: "wallet.bifold")
+                }
+                NavigationLink {
+                    SettingsView(onSignOut: onSignOut)
+                } label: {
+                    Label("主頁顯示設定與帳號", systemImage: "slider.horizontal.3")
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .navigationTitle("更多")
+        }
     }
 }
 

@@ -69,93 +69,48 @@ struct ContentView: View {
 
 struct ManagementView: View {
     let onSignOut: () -> Void
-    @State private var selectedPage: ManagementPage?
-
-    private enum ManagementPage: String, CaseIterable, Identifiable {
-        case investments, wallet, insurance, notifications, pdf, settings
-        var id: String { rawValue }
-        var title: String {
-            switch self {
-            case .investments: return "投資管理"
-            case .wallet: return "錢包管理"
-            case .insurance: return "保險管理"
-            case .notifications: return "通知中心"
-            case .pdf: return "PDF"
-            case .settings: return "主頁顯示設定與帳號"
-            }
-        }
-        var symbol: String {
-            switch self {
-            case .investments: return "chart.line.uptrend.xyaxis"
-            case .wallet: return "wallet.bifold"
-            case .insurance: return "shield"
-            case .notifications: return "envelope"
-            case .pdf: return "doc.richtext"
-            case .settings: return "slider.horizontal.3"
-            }
-        }
-    }
 
     var body: some View {
-        Group {
-            if let selectedPage {
-                VStack(spacing: 0) {
-                    HStack {
-                        Button {
-                            self.selectedPage = nil
-                        } label: {
-                            Label("返回", systemImage: "chevron.left")
-                                .foregroundStyle(AppTheme.champagne)
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
-                    destinationView(for: selectedPage)
+        NavigationStack {
+            List {
+                NavigationLink {
+                    InvestmentsView()
+                } label: {
+                    Label("投資管理", systemImage: "chart.line.uptrend.xyaxis")
                 }
-                .background(AppTheme.background)
-            } else {
-                List {
-                    ForEach(ManagementPage.allCases) { page in
-                        Button {
-                            selectedPage = page
-                        } label: {
-                            Label(page.title, systemImage: page.symbol)
-                                .font(.body.weight(.semibold))
-                                .foregroundStyle(.white)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 9)
-                                .padding(.horizontal, 12)
-                                .background(AppTheme.champagne, in: RoundedRectangle(cornerRadius: 12))
-                        }
-                        .listRowBackground(Color.clear)
-                    }
+                NavigationLink {
+                    WalletView()
+                } label: {
+                    Label("錢包管理", systemImage: "wallet.bifold")
                 }
-                .scrollContentBackground(.hidden)
-                .background(AppTheme.background)
-                .navigationTitle("管理")
+                NavigationLink {
+                    InsuranceView()
+                } label: {
+                    Label("保險管理", systemImage: "shield")
+                }
+                NavigationLink {
+                    NotificationsView()
+                } label: {
+                    Label("通知中心", systemImage: "envelope")
+                }
+                NavigationLink {
+                    ReportsView()
+                } label: {
+                    Label("年／月報表與 PDF 備份", systemImage: "chart.bar.doc.horizontal")
+                }
+                NavigationLink {
+                    SettingsView(onSignOut: onSignOut)
+                } label: {
+                    Label("主頁顯示設定與帳號", systemImage: "slider.horizontal.3")
+                }
             }
-        }
-    }
-
-    @ViewBuilder
-    private func destinationView(for page: ManagementPage) -> some View {
-        switch page {
-        case .investments:
-            InvestmentsView()
-        case .wallet:
-            WalletView()
-        case .insurance:
-            InsuranceView()
-        case .notifications:
-            NotificationsView()
-        case .pdf:
-            NavigationStack { ReportsView() }
-        case .settings:
-            SettingsView(onSignOut: onSignOut)
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .navigationTitle("管理")
         }
     }
 }
+
 private struct OverviewTransaction: Decodable {
     let kind: String
     let totalAmount: Double

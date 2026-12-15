@@ -35,6 +35,7 @@ struct ContentView: View {
     let onSignOut: () -> Void
     @AppStorage("navigation.enabledFeatures") private var enabledRaw = "transactions,investments,creditCards,wallet"
     @AppStorage("navigation.featureOrder") private var orderRaw = "transactions,investments,creditCards,wallet"
+    @AppStorage("data.refreshToken") private var dataRefreshToken = 0"
     init(onSignOut: @escaping () -> Void = {}) { self.onSignOut = onSignOut }
     private var visibleFeatures: [NavigationFeature] {
         let enabled = NavigationFeature.decodeEnabled(enabledRaw)
@@ -60,6 +61,7 @@ struct ContentView: View {
             }
             ManagementView(onSignOut: onSignOut).tabItem { Label("More", systemImage: "ellipsis.circle") }.tag("management")
         }
+        .id(dataRefreshToken)
         .tint(AppTheme.champagne)
     }
 

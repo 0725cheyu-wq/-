@@ -123,6 +123,20 @@ struct InvestmentsView: View {
                                 }
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
+                                HStack(spacing: 12) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                        Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價")
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("投入金額").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                        Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))")
+                                            .font(.subheadline.weight(.semibold))
+                                    }
+                                }
+                                .padding(.vertical, 2)
                                 HStack(spacing: 10) {
                                     Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: {
                                         Label("買入", systemImage: "plus.circle")
@@ -231,6 +245,11 @@ struct InvestmentsView: View {
               let symbol = item.symbol?.trimmingCharacters(in: .whitespacesAndNewlines),
               !symbol.isEmpty else { return nil }
         return twseQuotes[symbol]
+    }
+
+    private func holdingMarketValue(for item: InvestmentRecord) -> Double? {
+        guard let price = quotePrice(for: item) ?? item.displayPrice else { return nil }
+        return max(0, item.quantity ?? 0) * price
     }
 
     @MainActor private func loadTWSEResults() async {

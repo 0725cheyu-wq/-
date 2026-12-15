@@ -48,6 +48,12 @@ private struct OverviewView: View {
     @State private var rows: [OverviewTransaction] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @AppStorage("overview.showCash") private var showCash = true
+    @AppStorage("overview.showInvestments") private var showInvestments = true
+    @AppStorage("overview.showCrypto") private var showCrypto = true
+    @AppStorage("overview.showInsurance") private var showInsurance = true
+    @AppStorage("overview.showOtherAssets") private var showOtherAssets = true
+    @AppStorage("overview.showCreditCardDebt") private var showCreditCardDebt = true
     private let client = SupabaseConfig.client
 
     private var income: Double {
@@ -109,12 +115,12 @@ private struct OverviewView: View {
                         .foregroundStyle(AppTheme.champagne)
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        AssetSummaryCard(title: "現金", symbol: "banknote")
-                        AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis")
-                        AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle")
-                        AssetSummaryCard(title: "保險", symbol: "shield")
-                        AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up")
-                        AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", isLiability: true)
+                        if showCash { AssetSummaryCard(title: "現金", symbol: "banknote") }
+                        if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis") }
+                        if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle") }
+                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield") }
+                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up") }
+                        if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", isLiability: true) }
                     }
 
                     if isLoading {

@@ -525,7 +525,8 @@ private struct InvestmentEditor: View {
         saving = true
         let ok = await onSave(existing?.id, cleanName, type,
             symbol.trimmingCharacters(in: .whitespacesAndNewlines), currency,
-            priceValue, quantityValue, costValue)
+            priceValue, quantityValue, costValue,
+            walletName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : walletName.trimmingCharacters(in: .whitespacesAndNewlines))
         saving = false
         if ok { dismiss() }
     }

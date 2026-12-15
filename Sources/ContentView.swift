@@ -39,20 +39,30 @@ struct ContentView: View {
         let enabled = NavigationFeature.decodeEnabled(enabledRaw)
         return NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }
     }
+    @State private var selectedTab = "overview"
+
     var body: some View {
-        TabView {
-            OverviewView().tabItem { Label("總覽", systemImage: "square.grid.2x2") }
+        TabView(selection: $selectedTab) {
+            OverviewView(onNavigate: navigateTo).tabItem { Label("總覽", systemImage: "square.grid.2x2") }.tag("overview")
             ForEach(visibleFeatures) { feature in
                 switch feature {
-                case .transactions: TransactionsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
-                case .investments: InvestmentsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
-                case .creditCards: CreditCardsView().tabItem { Label(feature.title, systemImage: feature.symbol) }
-                case .wallet: WalletView().tabItem { Label(feature.title, systemImage: feature.symbol) }
+                case .transactions: TransactionsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
+                case .investments: InvestmentsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
+                case .creditCards: CreditCardsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
+                case .wallet: WalletView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
                 }
             }
-            MoreView(onSignOut: onSignOut).tabItem { Label("更多", systemImage: "ellipsis.circle") }
+            MoreView(onSignOut: onSignOut).tabItem { Label("更多", systemImage: "ellipsis.circle") }.tag("more")
         }
         .tint(AppTheme.champagne)
+    }
+
+    private func navigateTo(_ feature: NavigationFeature) {
+        if visibleFeatures.contains(feature) {
+            selectedTab = feature.rawValue
+        } else {
+            selectedTab = "more"
+        }
     }
 }
 
@@ -122,6 +132,7 @@ private struct OverviewCardAmount: Decodable {
 }
 
 private struct OverviewView: View {
+    let onNavigate: (NavigationFeature) -> Void
     @State private var rows: [OverviewTransaction] = []
     @State private var walletAccounts: [OverviewWalletAccount] = []
     @State private var investments: [OverviewInvestment] = []
@@ -196,14 +207,20 @@ private struct OverviewView: View {
                     }
 
                     HStack(spacing: 10) {
-                        monthlyCard(title: "本月收入", amount: income, color: AppTheme.profit, symbol: "arrow.down.left")
-                        monthlyCard(title: "本月支出", amount: expense, color: AppTheme.loss, symbol: "arrow.up.right")
+                        Button { onNavigate(.transactions) } label: {
+                            monthlyCard(title: "本月收入", amount: income, color: AppTheme.profit, symbol: "arrow.down.left")
+                        }.buttonStyle(.plain)
+                        Button { onNavigate(.transactions) } label: {
+                            monthlyCard(title: "本月支出", amount: expense, color: AppTheme.loss, symbol: "arrow.up.right")
+                        }.buttonStyle(.plain)
                     }
 
                     VStack(spacing: 14) {
                         SummaryRow(title: "本月結餘", value: money(income - expense),
                                    color: income >= expense ? AppTheme.profit : AppTheme.loss)
-                        SummaryRow(title: "本月紀錄", value: "\(rows.count) 筆", color: .white)
+                        Button { onNavigate(.transactions) } label: {
+                            SummaryRow(title: "本月紀錄", value: "\(rows.count) 筆", color: .white)
+                        }.buttonStyle(.plain)
                     }
                     .padding(18)
                     .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 20))
@@ -213,12 +230,12 @@ private struct OverviewView: View {
                         .foregroundStyle(AppTheme.champagne)
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        if showCash { AssetSummaryCard(title: "現金／銀行", symbol: "banknote", value: money(twdCash), detail: "僅統計 TWD 帳戶") }
-                        if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") }
-                        if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") }
+                        if showCash { AssetSummaryCard(title: "現金／銀行", symbol: "banknote", value: money(twdCash), detail: "僅統計 TWD 帳戶") { onNavigate(.wallet) } }
+                        if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
+                        if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "尚未設定", detail: "目前沒有保險資料表") }
                         if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") }
-                        if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") }
+                        if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") { onNavigate(.creditCards) } }
                     }
 
                     if hasForeignCurrency {
@@ -318,8 +335,10 @@ private struct AssetSummaryCard: View {
     let symbol: String
     let value: String
     let detail: String
+    let action: () -> Void
 
     var body: some View {
+        Button(action: action) {
         VStack(alignment: .leading, spacing: 9) {
             Image(systemName: symbol).font(.title3).foregroundStyle(AppTheme.champagne)
             Text(title).font(.subheadline).foregroundStyle(.white)
@@ -329,6 +348,8 @@ private struct AssetSummaryCard: View {
         .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
         .padding(16)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
     }
 }
 

@@ -143,7 +143,7 @@ private struct OverviewInvestment: Decodable {
     let assetType: String
     let symbol: String?
     let currencyCode: String
-    let quantity: Double
+    let quantity: Double?
     let manualPrice: Double?
     let latestPrice: Double?
     let costBasis: Double?
@@ -238,7 +238,7 @@ private struct OverviewView: View {
     private func marketValue(for item: OverviewInvestment) -> Double {
         let symbol = item.symbol?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let quote = item.currencyCode == "TWD" ? twseQuotes[symbol] : nil
-        return max(0, item.quantity) * (quote ?? item.latestPrice ?? item.manualPrice ?? 0)
+        return max(0, item.quantity ?? 0) * (quote ?? item.latestPrice ?? item.manualPrice ?? 0)
     }
     private var cardDebt: Double {
         max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
@@ -427,7 +427,9 @@ private struct OverviewView: View {
                 .select("balance,currency_code").eq("is_active", value: true).execute().value
             async let investmentRows: [OverviewInvestment] = client.from("investments")
                 .select("asset_type,symbol,currency_code,quantity,manual_price,latest_price,cost_basis")
-                .eq("is_archived", value: false).execute().value
+                .eq("is_archived", value: false)
+                .eq("user_id", value: userID.uuidString)
+                .execute().value
             async let chargeRows: [OverviewCardAmount] = client.from("transaction_splits")
                 .select("amount").eq("payment_method", value: "credit_card").execute().value
             async let paymentRows: [OverviewCardAmount] = client.from("card_payments")

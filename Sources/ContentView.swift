@@ -40,12 +40,17 @@ struct ContentView: View {
         let enabled = NavigationFeature.decodeEnabled(enabledRaw)
         return NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }
     }
+    // iOS 的 TabView 超過五個項目會自動建立系統 More 清單。
+    // 投資保留在「更多」管理頁，不放到底部 TabView，避免出現第二層 More。
+    private var tabFeatures: [NavigationFeature] {
+        visibleFeatures.filter { $0 != .investments }
+    }
     @State private var selectedTab = "overview"
 
     var body: some View {
         TabView(selection: $selectedTab) {
             OverviewView(onNavigate: navigateTo).tabItem { Label("總覽", systemImage: "square.grid.2x2") }.tag("overview")
-            ForEach(visibleFeatures) { feature in
+            ForEach(tabFeatures) { feature in
                 switch feature {
                 case .transactions: TransactionsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
                 case .investments: InvestmentsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
@@ -59,7 +64,7 @@ struct ContentView: View {
     }
 
     private func navigateTo(_ feature: NavigationFeature) {
-        if visibleFeatures.contains(feature) {
+        if tabFeatures.contains(feature) {
             selectedTab = feature.rawValue
         } else {
             selectedTab = "management"

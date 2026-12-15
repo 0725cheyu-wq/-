@@ -19,6 +19,9 @@ struct ContentView: View {
             InvestmentsView()
                 .tabItem { Label("投資", systemImage: "chart.line.uptrend.xyaxis") }
 
+            WalletView()
+                .tabItem { Label("錢包", systemImage: "wallet.bifold") }
+
             CreditCardsView()
                 .tabItem { Label("信用卡", systemImage: "creditcard") }
 

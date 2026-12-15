@@ -103,13 +103,26 @@ struct InvestmentsView: View {
 
     private var stockItems: [InvestmentRecord] { items.filter { $0.assetType != "crypto" } }
     private var cryptoItems: [InvestmentRecord] { items.filter { $0.assetType == "crypto" } }
+    private func marketLabel(_ type: String) -> String {
+        switch type {
+        case "tw_stock": return "上市"
+        case "tw_otc": return "上櫃"
+        case "tw_emerging": return "興櫃"
+        case "us_stock": return "美股"
+        case "hk_stock": return "港股"
+        case "etf": return "ETF"
+        case "fund": return "基金"
+        case "crypto": return "加密貨幣"
+        default: return "其他"
+        }
+    }
 
     @ViewBuilder private func investmentRow(_ item: InvestmentRecord) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name).font(.headline)
-                    Text(item.symbol ?? item.assetType).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Text("\(marketLabel(item.assetType)) · \(item.symbol ?? item.assetType)").font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
@@ -193,7 +206,7 @@ struct InvestmentsView: View {
                          ?? "台股上市免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.secondaryText)
-                    Text("資料來源：臺灣證券交易所 OpenAPI。上櫃及海外市場暫時沿用手動價格。")
+                    Text("資料來源：臺灣證券交易所上市行情 OpenAPI。上櫃、興櫃及海外市場目前可手動輸入價格。")
                         .font(.caption2)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
@@ -405,7 +418,9 @@ private struct InvestmentEditor: View {
                 VStack(alignment: .leading, spacing: 16) {
                     editorCard(title: "資產類型", subtitle: "先選擇要新增的投資種類") {
                         Picker("類型", selection: $type) {
-                            Text("台股").tag("tw_stock")
+                            Text("上市").tag("tw_stock")
+                            Text("上櫃").tag("tw_otc")
+                            Text("興櫃").tag("tw_emerging")
                             Text("美股").tag("us_stock")
                             Text("港股").tag("hk_stock")
                             Text("ETF").tag("etf")
@@ -413,10 +428,12 @@ private struct InvestmentEditor: View {
                             Text("基金").tag("fund")
                             Text("其他").tag("other")
                         }
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.menu)
+                        .tint(AppTheme.champagne)
                         .onChange(of: type) { _, newValue in
                             if newValue == "crypto" && currency == "TWD" { currency = "USD" }
                             if newValue != "crypto" { walletName = "" }
+                            if ["tw_stock", "tw_otc", "tw_emerging"].contains(newValue) { currency = "TWD" }
                         }
                     }
                     editorCard(title: type == "crypto" ? "幣種資料" : "投資標的", subtitle: "輸入名稱、代號與價格") {

@@ -20,6 +20,8 @@ private struct WalletAccountPayload: Encodable {
 }
 
 struct WalletView: View {
+    let foreignOnly: Bool
+    init(foreignOnly: Bool = false) { self.foreignOnly = foreignOnly }
     @State private var accounts: [WalletAccount] = []
     @State private var editingAccount: WalletAccount?
     @State private var showingEditor = false
@@ -32,6 +34,7 @@ struct WalletView: View {
     var body: some View {
         NavigationStack {
             List {
+                if !foreignOnly {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("現金總額")
@@ -46,13 +49,14 @@ struct WalletView: View {
                     }
                     .padding(.vertical, 8)
                 }
+                }
 
-                Section("銀行與現金帳戶") {
+                Section(foreignOnly ? "外幣帳戶" : "銀行與現金帳戶") {
                     if isLoading {
                         ProgressView("載入錢包…")
                     } else if accounts.isEmpty {
-                        ContentUnavailableView("尚未建立帳戶", systemImage: "wallet.bifold",
-                            description: Text("點選右上角＋，新增銀行帳戶或手上現金。"))
+                        ContentUnavailableView(foreignOnly ? "尚未設定外幣" : "尚未建立帳戶", systemImage: "wallet.bifold",
+                            description: Text(foreignOnly ? "點選右上角＋，新增銀行及外幣餘額。" : "點選右上角＋，新增銀行帳戶或手上現金。"))
                     } else {
                         ForEach(accounts) { account in
                             Button {
@@ -97,7 +101,7 @@ struct WalletView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle("錢包／現金")
+            .navigationTitle(foreignOnly ? "外幣設定" : "錢包／現金")
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
@@ -113,7 +117,7 @@ struct WalletView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showingEditor, onDismiss: { editingAccount = nil }) {
-                WalletAccountEditor(account: editingAccount) { id, name, balance, currency in
+                WalletAccountEditor(account: editingAccount, foreignOnly: foreignOnly) { id, name, balance, currency in
                     await save(id: id, name: name, balance: balance, currency: currency)
                 }
                 .preferredColorScheme(.dark)
@@ -139,7 +143,7 @@ struct WalletView: View {
                 .eq("is_active", value: true)
                 .order("created_at", ascending: true)
                 .execute().value
-            accounts = rows
+            accounts = foreignOnly ? rows.filter { $0.currencyCode != "TWD" } : rows
         } catch is CancellationError {
             // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
             return
@@ -194,6 +198,7 @@ struct WalletView: View {
 
 private struct WalletAccountEditor: View {
     let account: WalletAccount?
+    let foreignOnly: Bool
     let onSave: (UUID?, String, Double, String) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -202,7 +207,8 @@ private struct WalletAccountEditor: View {
     @State private var error: String?
     @State private var saving = false
 
-    init(account: WalletAccount?, onSave: @escaping (UUID?, String, Double, String) async -> Bool) {
+    init(account: WalletAccount?, foreignOnly: Bool = false, onSave: @escaping (UUID?, String, Double, String) async -> Bool) {
+        self.foreignOnly = foreignOnly
         self.account = account
         self.onSave = onSave
         _name = State(initialValue: account?.name ?? "")
@@ -220,6 +226,8 @@ private struct WalletAccountEditor: View {
                         Text("新台幣 TWD").tag("TWD")
                         Text("美元 USD").tag("USD")
                         Text("港幣 HKD").tag("HKD")
+                        Text("人民幣 CNY").tag("CNY")
+                        Text("日圓 JPY").tag("JPY")
                     }
                 }
                 Text("請輸入目前帳戶的實際餘額。修改餘額不會改動你的收支紀錄或持股。")
@@ -229,7 +237,7 @@ private struct WalletAccountEditor: View {
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle(account == nil ? "新增現金帳戶" : "修改現金帳戶")
+            .navigationTitle(account == nil ? (foreignOnly ? "新增外幣帳戶" : "新增現金帳戶") : (foreignOnly ? "修改外幣帳戶" : "修改現金帳戶"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

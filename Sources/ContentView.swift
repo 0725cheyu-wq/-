@@ -74,6 +74,11 @@ struct MoreView: View {
         NavigationStack {
             List {
                 NavigationLink {
+                    InvestmentsView()
+                } label: {
+                    Label("投資管理", systemImage: "chart.line.uptrend.xyaxis")
+                }
+                NavigationLink {
                     WalletView()
                 } label: {
                     Label("錢包管理", systemImage: "wallet.bifold")

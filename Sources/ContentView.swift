@@ -53,7 +53,7 @@ struct ContentView: View {
                 case .wallet: WalletView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
                 }
             }
-            MoreView(onSignOut: onSignOut).tabItem { Label("更多", systemImage: "ellipsis.circle") }.tag("more")
+            ManagementView(onSignOut: onSignOut).tabItem { Label("管理", systemImage: "slider.horizontal.3") }.tag("management")
         }
         .tint(AppTheme.champagne)
     }
@@ -62,12 +62,12 @@ struct ContentView: View {
         if visibleFeatures.contains(feature) {
             selectedTab = feature.rawValue
         } else {
-            selectedTab = "more"
+            selectedTab = "management"
         }
     }
 }
 
-struct MoreView: View {
+struct ManagementView: View {
     let onSignOut: () -> Void
 
     var body: some View {
@@ -106,7 +106,7 @@ struct MoreView: View {
             }
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
-            .navigationTitle("更多")
+            .navigationTitle("管理")
         }
     }
 }

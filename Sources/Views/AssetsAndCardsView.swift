@@ -246,6 +246,9 @@ struct InvestmentsView: View {
                 .order("created_at", ascending: true).execute().value
             walletAccounts = accounts
             await loadTWSEResults()
+        } catch is CancellationError {
+            // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
+            return
         } catch { errorMessage = "讀取投資資料失敗：\(error.localizedDescription)" }
     }
 
@@ -791,6 +794,9 @@ struct CreditCardsView: View {
             charges = ch
             payments = p
             walletAccounts = a
+        } catch is CancellationError {
+            // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
+            return
         } catch {
             errorMessage = "讀取信用卡失敗：\(error.localizedDescription)"
         }

@@ -178,7 +178,7 @@ private struct InvestmentUpdatePayload: Encodable {
 private struct InvestmentEditor: View {
     let existing: InvestmentRecord?
     let onSave: (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var type: String
     @State private var symbol: String

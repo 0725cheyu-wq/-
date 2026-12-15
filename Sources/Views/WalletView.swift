@@ -140,6 +140,9 @@ struct WalletView: View {
                 .order("created_at", ascending: true)
                 .execute().value
             accounts = rows
+        } catch is CancellationError {
+            // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
+            return
         } catch {
             errorMessage = "讀取錢包失敗：\(error.localizedDescription)"
         }

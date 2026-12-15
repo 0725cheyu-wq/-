@@ -381,7 +381,11 @@ private struct InvestmentEditor: View {
             Form {
                 Section("投資標的") {
                     TextField("名稱或代碼（例如：台積電／2330）", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .listRowBackground(AppTheme.background.opacity(0.9))
                     TextField("股票代號（可輸入名稱或代碼）", text: $symbol)
+                        .textFieldStyle(.roundedBorder)
+                        .listRowBackground(AppTheme.background.opacity(0.9))
                     let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
                     if type == "tw_stock", !query.isEmpty {
                         let matches = stocks.filter {
@@ -415,11 +419,20 @@ private struct InvestmentEditor: View {
                     Picker("幣別", selection: $currency) {
                         Text("TWD").tag("TWD"); Text("USD").tag("USD"); Text("HKD").tag("HKD")
                     }
-                    TextField("手動價格（選填）", text: $price).keyboardType(.decimalPad)
+                    TextField("手動價格（選填）", text: $price)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                        .listRowBackground(AppTheme.background.opacity(0.9))
                 }
                 Section("持有資料（手動調整不影響錢包）") {
-                    TextField("持有股數", text: $quantity).keyboardType(.decimalPad)
-                    TextField("投入成本", text: $costBasis).keyboardType(.decimalPad)
+                    TextField("持有股數", text: $quantity)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                        .listRowBackground(AppTheme.background.opacity(0.9))
+                    TextField("投入成本", text: $costBasis)
+                        .keyboardType(.decimalPad)
+                        .textFieldStyle(.roundedBorder)
+                        .listRowBackground(AppTheme.background.opacity(0.9))
                 }
                 if let error { Text(error).foregroundStyle(AppTheme.loss) }
             }

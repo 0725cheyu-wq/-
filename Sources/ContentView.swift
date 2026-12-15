@@ -121,8 +121,14 @@ struct ManagementView: View {
                             selectedPage = page
                         } label: {
                             Label(page.title, systemImage: page.symbol)
-                                .foregroundStyle(.primary)
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.vertical, 9)
+                                .padding(.horizontal, 12)
+                                .background(AppTheme.champagne, in: RoundedRectangle(cornerRadius: 12))
                         }
+                        .listRowBackground(Color.clear)
                     }
                 }
                 .scrollContentBackground(.hidden)
@@ -261,8 +267,12 @@ private struct OverviewView: View {
         max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
     }
     private var netWorth: Double { twdCash + twdInvestments + twdCrypto - cardDebt }
+    // 總投入＝股票／ETF 投入成本＋台幣現金與銀行餘額－信用卡未繳款
     private var totalInvested: Double {
-        investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + ($1.costBasis ?? 0) }
+        let stockCost = investments
+            .filter { $0.currencyCode == "TWD" && $0.assetType != "crypto" }
+            .reduce(0) { $0 + ($1.costBasis ?? 0) }
+        return stockCost + twdCash - cardDebt
     }
     private var investmentMarketValue: Double {
         investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + $1.marketValue }
@@ -457,7 +467,10 @@ private struct OverviewView: View {
     private func refreshAssetHistory(userID: UUID, investments: [OverviewInvestment]) async {
         let portfolio = investments.filter { $0.currencyCode == "TWD" }
         let market = portfolio.reduce(0) { $0 + $1.marketValue }
-        let invested = portfolio.reduce(0) { $0 + ($1.costBasis ?? 0) }
+        let stockCost = portfolio
+            .filter { $0.assetType != "crypto" }
+            .reduce(0) { $0 + ($1.costBasis ?? 0) }
+        let invested = stockCost + twdCash - cardDebt
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.timeZone = .current

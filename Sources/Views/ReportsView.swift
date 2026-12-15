@@ -2,7 +2,7 @@ import SwiftUI
 import Supabase
 import UIKit
 
-private struct ReportTransaction: Codable, Decodable, Identifiable {
+private struct ReportTransaction: Codable, Identifiable {
     let id: UUID
     let userID: UUID
     let kind: String

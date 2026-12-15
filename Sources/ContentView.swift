@@ -141,13 +141,14 @@ private struct OverviewWalletAccount: Decodable {
 
 private struct OverviewInvestment: Decodable {
     let assetType: String
+    let symbol: String?
     let currencyCode: String
     let quantity: Double
     let manualPrice: Double?
     let latestPrice: Double?
     let costBasis: Double?
     enum CodingKeys: String, CodingKey {
-        case quantity
+        case quantity, symbol
         case assetType = "asset_type"
         case currencyCode = "currency_code"
         case manualPrice = "manual_price"
@@ -155,6 +156,13 @@ private struct OverviewInvestment: Decodable {
         case costBasis = "cost_basis"
     }
     var marketValue: Double { quantity * (latestPrice ?? manualPrice ?? 0) }
+}
+private struct OverviewTWSEQuote: Decodable {
+    let Code: String
+    let ClosingPrice: String
+    var price: Double? {
+        Double(ClosingPrice.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
 }
 
 private struct AssetValueHistoryPoint: Decodable, Identifiable {
@@ -192,6 +200,7 @@ private struct OverviewView: View {
     @State private var rows: [OverviewTransaction] = []
     @State private var walletAccounts: [OverviewWalletAccount] = []
     @State private var investments: [OverviewInvestment] = []
+    @State private var twseQuotes: [String: Double] = [:]
     @State private var assetHistory: [AssetValueHistoryPoint] = []
     @State private var showAssetHistory = false
     @State private var cardCharges: [OverviewCardAmount] = []
@@ -221,10 +230,15 @@ private struct OverviewView: View {
         walletAccounts.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + $1.balance }
     }
     private var twdInvestments: Double {
-        investments.filter { $0.currencyCode == "TWD" && $0.assetType != "crypto" }.reduce(0) { $0 + $1.marketValue }
+        investments.filter { $0.currencyCode == "TWD" && $0.assetType != "crypto" }.reduce(0) { $0 + marketValue(for: $1) }
     }
     private var twdCrypto: Double {
-        investments.filter { $0.currencyCode == "TWD" && $0.assetType == "crypto" }.reduce(0) { $0 + $1.marketValue }
+        investments.filter { $0.currencyCode == "TWD" && $0.assetType == "crypto" }.reduce(0) { $0 + marketValue(for: $1) }
+    }
+    private func marketValue(for item: OverviewInvestment) -> Double {
+        let symbol = item.symbol?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let quote = item.currencyCode == "TWD" ? twseQuotes[symbol] : nil
+        return max(0, item.quantity) * (quote ?? item.latestPrice ?? item.manualPrice ?? 0)
     }
     private var cardDebt: Double {
         max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
@@ -238,7 +252,7 @@ private struct OverviewView: View {
         return stockCost + twdCash - cardDebt
     }
     private var investmentMarketValue: Double {
-        investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + $1.marketValue }
+        investments.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + marketValue(for: $1) }
     }
     private var hasForeignCurrency: Bool {
         walletAccounts.contains { $0.currencyCode != "TWD" } || investments.contains { $0.currencyCode != "TWD" }
@@ -412,13 +426,14 @@ private struct OverviewView: View {
             async let cashRows: [OverviewWalletAccount] = client.from("wallet_accounts")
                 .select("balance,currency_code").eq("is_active", value: true).execute().value
             async let investmentRows: [OverviewInvestment] = client.from("investments")
-                .select("asset_type,currency_code,quantity,manual_price,latest_price,cost_basis")
+                .select("asset_type,symbol,currency_code,quantity,manual_price,latest_price,cost_basis")
                 .eq("is_archived", value: false).execute().value
             async let chargeRows: [OverviewCardAmount] = client.from("transaction_splits")
                 .select("amount").eq("payment_method", value: "credit_card").execute().value
             async let paymentRows: [OverviewCardAmount] = client.from("card_payments")
                 .select("amount").execute().value
             let (m, c, i, ch, p) = try await (monthRows, cashRows, investmentRows, chargeRows, paymentRows)
+            await loadTWSEQuotes()
             rows = m
             walletAccounts = c
             investments = i
@@ -433,9 +448,30 @@ private struct OverviewView: View {
         }
     }
 
+    @MainActor
+    private func loadTWSEQuotes() async {
+        guard let url = URL(string: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") else { return }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 15
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+            let rows = try JSONDecoder().decode([OverviewTWSEQuote].self, from: data)
+            var prices: [String: Double] = [:]
+            for row in rows {
+                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let price = row.price, price > 0, !code.isEmpty { prices[code] = price }
+            }
+            if !prices.isEmpty { twseQuotes = prices }
+        } catch {
+            // Keep saved latest/manual prices if the public quote feed is unavailable.
+        }
+    }
+
     private func refreshAssetHistory(userID: UUID, investments: [OverviewInvestment]) async {
         let portfolio = investments.filter { $0.currencyCode == "TWD" }
-        let market = portfolio.reduce(0) { $0 + $1.marketValue }
+        let market = portfolio.reduce(0) { $0 + marketValue(for: $1) }
         let stockCost = portfolio
             .filter { $0.assetType != "crypto" }
             .reduce(0) { $0 + ($1.costBasis ?? 0) }

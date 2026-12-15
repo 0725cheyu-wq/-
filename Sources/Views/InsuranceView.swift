@@ -171,12 +171,12 @@ struct InsuranceView: View {
         } catch { self.error = "刪除保單失敗：\(error.localizedDescription)" }
     }
 
-    filefileprivate static func dateString(_ date: Date) -> String {
+    fileprivate static func dateString(_ date: Date) -> String {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"
         return f.string(from: date)
     }
-    filefileprivate static func parseDate(_ value: String) -> Date? {
+    fileprivate static func parseDate(_ value: String) -> Date? {
         let f = DateFormatter(); f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .current; f.dateFormat = "yyyy-MM-dd"
         return f.date(from: value)

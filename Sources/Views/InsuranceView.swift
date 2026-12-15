@@ -324,7 +324,9 @@ enum ReminderScheduler {
     private static func schedule(_ center: UNUserNotificationCenter, id: String, title: String, body: String, date: Date) async {
         let content = UNMutableNotificationContent(); content.title = title; content.body = body; content.sound = .default
         let fireDate = max(date, Date().addingTimeInterval(10))
-        let parts = Calendar.current.dateComponents([.year,.month,.day], from: fireDate)
+        var parts = Calendar.current.dateComponents([.year,.month,.day], from: fireDate)
+        parts.hour = 9
+        parts.minute = 0
         let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
         try? await center.add(UNNotificationRequest(identifier: id, content: content, trigger: trigger))
     }

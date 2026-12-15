@@ -436,7 +436,7 @@ private struct AssetHistoryView: View {
     let points: [AssetValueHistoryPoint]
     let currentMarketValue: Double
     let currentInvested: Double
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     private func money(_ value: Double) -> String {
         value.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
     }

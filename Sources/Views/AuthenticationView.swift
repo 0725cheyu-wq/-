@@ -132,10 +132,26 @@ struct SettingsView: View {
     @AppStorage("overview.showInsurance") private var showInsurance = true
     @AppStorage("overview.showOtherAssets") private var showOtherAssets = true
     @AppStorage("overview.showCreditCardDebt") private var showCreditCardDebt = true
+    @AppStorage("navigation.enabledFeatures") private var enabledRaw = "transactions,investments,creditCards,wallet"
+    @AppStorage("navigation.featureOrder") private var orderRaw = "transactions,investments,creditCards,wallet"
+    @State private var orderedFeatures = NavigationFeature.defaultOrder
 
     var body: some View {
         NavigationStack {
             Form {
+                Section {
+                    ForEach(orderedFeatures) { feature in
+                        Toggle(isOn: enabledBinding(for: feature)) {
+                            Label(feature.title, systemImage: feature.symbol)
+                        }
+                    }
+                    .onMove(perform: moveFeatures)
+                } header: {
+                    Text("功能選單")
+                } footer: {
+                    Text("開啟的功能會出現在底部選單；拖曳右側把手可調整順序。總覽與更多固定顯示。")
+                }
+
                 Section {
                     Toggle("現金", isOn: $showCash)
                     Toggle("股票及 ETF", isOn: $showInvestments)
@@ -144,9 +160,9 @@ struct SettingsView: View {
                     Toggle("其他資產", isOn: $showOtherAssets)
                     Toggle("信用卡負債", isOn: $showCreditCardDebt)
                 } header: {
-                    Text("主頁顯示項目")
+                    Text("總覽卡片")
                 } footer: {
-                    Text("開啟的項目會顯示在總覽主頁下方；關閉後只會隱藏，不會刪除任何資料。")
+                    Text("這裡只控制總覽頁面的資產卡片，不會影響底部功能選單，也不會刪除資料。")
                 }
 
                 Section("帳號") {
@@ -155,11 +171,31 @@ struct SettingsView: View {
                     }
                 }
             }
+            .environment(\\.editMode, .constant(.active))
             .scrollContentBackground(.hidden)
             .background(AppTheme.background)
             .foregroundStyle(.white)
             .tint(AppTheme.champagne)
-            .navigationTitle("更多")
+            .navigationTitle("設定")
+            .onAppear { orderedFeatures = NavigationFeature.decodeOrder(orderRaw) }
         }
+    }
+
+    private func enabledBinding(for feature: NavigationFeature) -> Binding<Bool> {
+        Binding(
+            get: { NavigationFeature.decodeEnabled(enabledRaw).contains(feature) },
+            set: { isEnabled in
+                var enabled = NavigationFeature.decodeEnabled(enabledRaw)
+                if isEnabled { enabled.insert(feature) } else { enabled.remove(feature) }
+                enabledRaw = NavigationFeature.decodeOrder(orderRaw).filter { enabled.contains($0) }.map(\\.rawValue).joined(separator: ",")
+            }
+        )
+    }
+
+    private func moveFeatures(from source: IndexSet, to destination: Int) {
+        orderedFeatures.move(fromOffsets: source, toOffset: destination)
+        orderRaw = orderedFeatures.map(\\.rawValue).joined(separator: ",")
+        let enabled = NavigationFeature.decodeEnabled(enabledRaw)
+        enabledRaw = orderedFeatures.filter { enabled.contains($0) }.map(\\.rawValue).joined(separator: ",")
     }
 }

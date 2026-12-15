@@ -36,6 +36,27 @@ private struct TransactionWalletAccount: Decodable, Identifiable {
     }
 }
 
+private struct TransactionCreditCard: Decodable, Identifiable {
+    let id: UUID
+    let bankName: String
+    let cardName: String
+    let lastFour: String?
+    enum CodingKeys: String, CodingKey {
+        case id
+        case bankName = "bank_name"
+        case cardName = "card_name"
+        case lastFour = "last_four"
+    }
+}
+
+private struct SaveCardPurchaseParams: Encodable {
+    let p_credit_card_id: UUID
+    let p_occurred_on: String
+    let p_name: String
+    let p_total_amount: Double
+    let p_note: String?
+}
+
 private struct SaveWalletTransactionParams: Encodable {
     let p_transaction_id: UUID?
     let p_wallet_account_id: UUID
@@ -53,6 +74,7 @@ private struct DeleteWalletTransactionParams: Encodable {
 struct TransactionsView: View {
     @State private var transactions: [FinanceTransaction] = []
     @State private var walletAccounts: [TransactionWalletAccount] = []
+    @State private var creditCards: [TransactionCreditCard] = []
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var showingEditor = false
@@ -156,8 +178,8 @@ struct TransactionsView: View {
             .sheet(isPresented: $showingEditor, onDismiss: {
                 editingTransaction = nil
             }) {
-                TransactionEditorView(transaction: editingTransaction, accounts: walletAccounts) { kind, name, amount, date, note, accountID in
-                    await saveTransaction(kind: kind, name: name, amount: amount, date: date, note: note, accountID: accountID)
+                TransactionEditorView(transaction: editingTransaction, accounts: walletAccounts, cards: creditCards) { kind, name, amount, date, note, source, accountID, cardID in
+                    await saveTransaction(kind: kind, name: name, amount: amount, date: date, note: note, source: source, accountID: accountID, cardID: cardID)
                 }
                 .preferredColorScheme(.dark)
             }
@@ -275,13 +297,19 @@ struct TransactionsView: View {
                 .order("created_at", ascending: true)
                 .execute().value
             walletAccounts = accounts
+            let cards: [TransactionCreditCard] = try await client.from("credit_cards")
+                .select("id,bank_name,card_name,last_four")
+                .eq("is_active", value: true)
+                .order("created_at", ascending: true)
+                .execute().value
+            creditCards = cards
         } catch {
             errorMessage = "讀取收支資料失敗：\(error.localizedDescription)"
         }
     }
 
     @MainActor
-    private func saveTransaction(kind: String, name: String, amount: Double, date: Date, note: String, accountID: UUID) async -> Bool {
+    private func saveTransaction(kind: String, name: String, amount: Double, date: Date, note: String, source: String, accountID: UUID?, cardID: UUID?) async -> Bool {
         guard amount > 0, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorMessage = "請輸入項目名稱及大於 0 的金額。"
             return false
@@ -293,20 +321,41 @@ struct TransactionsView: View {
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd"
-            let params = SaveWalletTransactionParams(
-                p_transaction_id: editingTransaction?.id,
-                p_wallet_account_id: accountID,
-                p_kind: kind,
-                p_occurred_on: formatter.string(from: date),
-                p_name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                p_total_amount: amount,
-                p_note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
-            )
-            try await client.rpc("save_wallet_transaction", params: params).execute()
+            let dateString = formatter.string(from: date)
+            let cleanName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            let cleanNote = note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
+            if kind == "expense" && source == "credit_card" {
+                guard editingTransaction == nil else {
+                    errorMessage = "目前信用卡消費紀錄請到「信用卡」頁面管理，避免重複計入。"
+                    return false
+                }
+                guard let cardID else {
+                    errorMessage = "請選擇要使用的信用卡。"
+                    return false
+                }
+                let params = SaveCardPurchaseParams(p_credit_card_id: cardID, p_occurred_on: dateString,
+                    p_name: cleanName, p_total_amount: amount, p_note: cleanNote)
+                try await client.rpc("record_credit_card_purchase", params: params).execute()
+            } else {
+                guard let accountID else {
+                    errorMessage = "請選擇銀行或現金帳戶。"
+                    return false
+                }
+                let params = SaveWalletTransactionParams(
+                    p_transaction_id: editingTransaction?.id,
+                    p_wallet_account_id: accountID,
+                    p_kind: kind,
+                    p_occurred_on: dateString,
+                    p_name: cleanName,
+                    p_total_amount: amount,
+                    p_note: cleanNote
+                )
+                try await client.rpc("save_wallet_transaction", params: params).execute()
+            }
             await loadTransactions()
             return true
         } catch {
-            errorMessage = "儲存失敗：\(error.localizedDescription)"
+            errorMessage = "儲存失敗：\\(error.localizedDescription)"
             return false
         }
     }
@@ -326,29 +375,37 @@ struct TransactionsView: View {
 private struct TransactionEditorView: View {
     let transaction: FinanceTransaction?
     let accounts: [TransactionWalletAccount]
-    let onSave: (String, String, Double, Date, String, UUID) async -> Bool
+    let cards: [TransactionCreditCard]
+    let onSave: (String, String, Double, Date, String, String, UUID?, UUID?) async -> Bool
 
-    @Environment(\.dismiss) private var dismiss
+    @Environment(\\.dismiss) private var dismiss
     @State private var kind: String
     @State private var name: String
     @State private var amountText: String
     @State private var date: Date
     @State private var note: String
     @State private var accountID: UUID?
+    @State private var cardID: UUID?
+    @State private var source: String
     @State private var isSaving = false
     @State private var localError: String?
 
-    init(transaction: FinanceTransaction?, accounts: [TransactionWalletAccount],
-         onSave: @escaping (String, String, Double, Date, String, UUID) async -> Bool) {
+    private var twdAccounts: [TransactionWalletAccount] { accounts.filter { $0.currencyCode == "TWD" } }
+
+    init(transaction: FinanceTransaction?, accounts: [TransactionWalletAccount], cards: [TransactionCreditCard],
+         onSave: @escaping (String, String, Double, Date, String, String, UUID?, UUID?) async -> Bool) {
         self.transaction = transaction
         self.accounts = accounts
+        self.cards = cards
         self.onSave = onSave
         _kind = State(initialValue: transaction?.kind ?? "expense")
         _name = State(initialValue: transaction?.name ?? "")
         _amountText = State(initialValue: transaction.map { String($0.totalAmount) } ?? "")
         _date = State(initialValue: transaction.flatMap { Self.parseDate($0.occurredOn) } ?? Date())
         _note = State(initialValue: transaction?.note ?? "")
-        _accountID = State(initialValue: transaction?.walletAccountID ?? accounts.first?.id)
+        _accountID = State(initialValue: transaction?.walletAccountID ?? accounts.first(where: { $0.currencyCode == "TWD" })?.id)
+        _cardID = State(initialValue: cards.first?.id)
+        _source = State(initialValue: "wallet")
     }
 
     var body: some View {
@@ -358,19 +415,44 @@ private struct TransactionEditorView: View {
                     Picker("收支類型", selection: $kind) {
                         Text("支出").tag("expense")
                         Text("收入").tag("income")
+                    }.pickerStyle(.segmented)
+                    .onChange(of: kind) { _, value in
+                        if value == "income" { source = "wallet" }
                     }
-                    .pickerStyle(.segmented)
                 }
 
-                Section(kind == "income" ? "入帳帳戶" : "扣款帳戶") {
-                    if accounts.isEmpty {
-                        Text("請先到「錢包」新增 TWD 銀行或現金帳戶。")
-                            .foregroundStyle(AppTheme.loss)
-                    } else {
-                        Picker("選擇帳戶", selection: $accountID) {
-                            ForEach(accounts.filter { $0.currencyCode == "TWD" }) { account in
-                                Text("\(account.name)（餘額 \(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
-                                    .tag(Optional(account.id))
+                if kind == "expense" {
+                    Section("付款方式") {
+                        Picker("使用方式", selection: $source) {
+                            Text("現金／銀行帳戶").tag("wallet")
+                            Text("信用卡").tag("credit_card")
+                        }.pickerStyle(.segmented)
+                    }
+                }
+
+                if kind == "income" || source == "wallet" {
+                    Section(kind == "income" ? "入帳帳戶" : "扣款帳戶") {
+                        if twdAccounts.isEmpty {
+                            Text("請先到「錢包」新增 TWD 銀行或現金帳戶。").foregroundStyle(AppTheme.loss)
+                        } else {
+                            Picker("選擇帳戶", selection: $accountID) {
+                                ForEach(twdAccounts) { account in
+                                    Text("\\(account.name)（餘額 \\(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
+                                        .tag(Optional(account.id))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Section("使用信用卡") {
+                        if cards.isEmpty {
+                            Text("請先到「信用卡」新增信用卡。").foregroundStyle(AppTheme.loss)
+                        } else {
+                            Picker("選擇信用卡", selection: $cardID) {
+                                ForEach(cards) { card in
+                                    Text("\\(card.bankName) \\(card.cardName)\\(card.lastFour.map { "（末四碼 \\$0）" } ?? "")")
+                                        .tag(Optional(card.id))
+                                }
                             }
                         }
                     }
@@ -378,19 +460,13 @@ private struct TransactionEditorView: View {
 
                 Section("基本資料") {
                     TextField("項目名稱（例如：薪資、午餐）", text: $name)
-                    TextField("金額（新台幣）", text: $amountText)
-                        .keyboardType(.decimalPad)
+                    TextField("金額（新台幣）", text: $amountText).keyboardType(.decimalPad)
                     DatePicker("日期", selection: $date, displayedComponents: .date)
-                    TextField("備註（選填）", text: $note, axis: .vertical)
-                        .lineLimit(2...4)
+                    TextField("備註（選填）", text: $note, axis: .vertical).lineLimit(2...4)
                 }
 
                 if let localError {
-                    Section {
-                        Text(localError)
-                            .font(.footnote)
-                            .foregroundStyle(AppTheme.loss)
-                    }
+                    Section { Text(localError).font(.footnote).foregroundStyle(AppTheme.loss) }
                 }
             }
             .scrollContentBackground(.hidden)
@@ -399,42 +475,37 @@ private struct TransactionEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                        .foregroundStyle(AppTheme.champagne)
+                    Button("取消") { dismiss() }.foregroundStyle(AppTheme.champagne)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {
                         Task { await submit() }
                     } label: {
-                        if isSaving {
-                            ProgressView().tint(AppTheme.champagne)
-                        } else {
-                            Text("儲存")
-                        }
+                        if isSaving { ProgressView().tint(AppTheme.champagne) } else { Text("儲存") }
                     }
-                    .disabled(isSaving || accounts.filter { $0.currencyCode == "TWD" }.isEmpty || accountID == nil)
+                    .disabled(isSaving || (kind == "income" || source == "wallet" ? twdAccounts.isEmpty || accountID == nil : cards.isEmpty || cardID == nil))
                     .foregroundStyle(AppTheme.champagne)
                 }
             }
-        }
-        .tint(AppTheme.champagne)
+        }.tint(AppTheme.champagne)
     }
 
     private func submit() async {
         guard let amount = Double(amountText.replacingOccurrences(of: ",", with: "")), amount > 0 else {
-            localError = "請輸入有效且大於 0 的金額。"
-            return
+            localError = "請輸入有效且大於 0 的金額。"; return
         }
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            localError = "請輸入項目名稱。"
-            return
+            localError = "請輸入項目名稱。"; return
+        }
+        if kind == "income" || source == "wallet" {
+            guard let id = accountID, twdAccounts.contains(where: { $0.id == id }) else {
+                localError = "請選擇 TWD 銀行／現金帳戶。"; return
+            }
+        } else if cardID == nil {
+            localError = "請先選擇信用卡。"; return
         }
         isSaving = true
-        guard let accountID, accounts.contains(where: { $0.id == accountID && $0.currencyCode == "TWD" }) else {
-            localError = "請先新增並選擇 TWD 銀行／現金帳戶。"
-            return
-        }
-        let saved = await onSave(kind, name, amount, date, note, accountID)
+        let saved = await onSave(kind, name, amount, date, note, source, accountID, cardID)
         isSaving = false
         if saved { dismiss() }
     }

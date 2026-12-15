@@ -23,6 +23,23 @@ private struct InvestmentRecord: Decodable, Identifiable {
     var displayPrice: Double? { latestPrice ?? manualPrice }
 }
 
+private struct TWSEDailyQuote: Decodable {
+    let Code: String
+    let Name: String
+    let Date: String
+    let ClosingPrice: String
+    var price: Double? {
+        Double(ClosingPrice.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+    var displayDate: String {
+        guard Date.count == 7, let rocYear = Int(Date.prefix(3)) else { return Date }
+        let year = rocYear + 1911
+        let month = Date.dropFirst(3).prefix(2)
+        let day = Date.suffix(2)
+        return "\(year)-\(month)-\(day)"
+    }
+}
+
 private struct InvestmentPayload: Encodable {
     let user_id: UUID
     let asset_type: String
@@ -65,6 +82,8 @@ private struct RecordInvestmentTradeParams: Encodable {
 struct InvestmentsView: View {
     @State private var items: [InvestmentRecord] = []
     @State private var walletAccounts: [InvestmentWalletAccount] = []
+    @State private var twseQuotes: [String: Double] = [:]
+    @State private var quoteDateLabel: String?
     @State private var tradeRequest: InvestmentTradeRequest?
     @State private var showingAdd = false
     @State private var editingItem: InvestmentRecord?
@@ -87,7 +106,7 @@ struct InvestmentsView: View {
                                 HStack {
                                     Text(item.name).font(.headline)
                                     Spacer()
-                                    Text(item.displayPrice.map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格")
+                                    Text((quotePrice(for: item) ?? item.displayPrice).map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格")
                                         .foregroundStyle(AppTheme.champagne)
                                 }
                                 HStack {
@@ -132,8 +151,12 @@ struct InvestmentsView: View {
                     }
                 } header: { Text("我的投資標的") }
                 Section {
-                    Text("目前以手動輸入價格記錄；尚未連接即時報價。")
+                    Text(quoteDateLabel.map { "台股上市免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
+                         ?? "台股上市免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
                         .font(.footnote)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    Text("資料來源：臺灣證券交易所 OpenAPI。上櫃及海外市場暫時沿用手動價格。")
+                        .font(.caption2)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
             }
@@ -192,7 +215,36 @@ struct InvestmentsView: View {
                 .select("id,name,balance,currency_code").eq("is_active", value: true)
                 .order("created_at", ascending: true).execute().value
             walletAccounts = accounts
+            await loadTWSEResults()
         } catch { errorMessage = "讀取投資資料失敗：\(error.localizedDescription)" }
+    }
+
+    private func quotePrice(for item: InvestmentRecord) -> Double? {
+        guard item.currencyCode == "TWD",
+              let symbol = item.symbol?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !symbol.isEmpty else { return nil }
+        return twseQuotes[symbol]
+    }
+
+    @MainActor private func loadTWSEResults() async {
+        guard let url = URL(string: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") else { return }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 20
+            request.setValue("application/json", forHTTPHeaderField: "Accept")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
+            let rows = try JSONDecoder().decode([TWSEDailyQuote].self, from: data)
+            let prices = Dictionary(uniqueKeysWithValues: rows.compactMap { row in
+                guard let price = row.price, price > 0 else { return nil }
+                return (row.Code.trimmingCharacters(in: .whitespacesAndNewlines), price)
+            })
+            guard !prices.isEmpty else { return }
+            twseQuotes = prices
+            quoteDateLabel = rows.first?.displayDate
+        } catch {
+            // Keep the last manually entered or previously saved price if the public feed is unavailable.
+        }
     }
 
     @MainActor private func add(name: String, type: String, symbol: String, currency: String,

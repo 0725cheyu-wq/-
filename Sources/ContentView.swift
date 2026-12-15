@@ -65,8 +65,41 @@ private struct OverviewTransaction: Decodable {
     }
 }
 
+private struct OverviewWalletAccount: Decodable {
+    let balance: Double
+    let currencyCode: String
+    enum CodingKeys: String, CodingKey {
+        case balance
+        case currencyCode = "currency_code"
+    }
+}
+
+private struct OverviewInvestment: Decodable {
+    let assetType: String
+    let currencyCode: String
+    let quantity: Double
+    let manualPrice: Double?
+    let latestPrice: Double?
+    enum CodingKeys: String, CodingKey {
+        case quantity
+        case assetType = "asset_type"
+        case currencyCode = "currency_code"
+        case manualPrice = "manual_price"
+        case latestPrice = "latest_price"
+    }
+    var marketValue: Double { quantity * (latestPrice ?? manualPrice ?? 0) }
+}
+
+private struct OverviewCardAmount: Decodable {
+    let amount: Double
+}
+
 private struct OverviewView: View {
     @State private var rows: [OverviewTransaction] = []
+    @State private var walletAccounts: [OverviewWalletAccount] = []
+    @State private var investments: [OverviewInvestment] = []
+    @State private var cardCharges: [OverviewCardAmount] = []
+    @State private var cardPayments: [OverviewCardAmount] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
     @AppStorage("overview.showCash") private var showCash = true
@@ -85,6 +118,23 @@ private struct OverviewView: View {
         rows.filter { $0.kind == "expense" }.reduce(0) { $0 + $1.totalAmount }
     }
 
+    private var twdCash: Double {
+        walletAccounts.filter { $0.currencyCode == "TWD" }.reduce(0) { $0 + $1.balance }
+    }
+    private var twdInvestments: Double {
+        investments.filter { $0.currencyCode == "TWD" && $0.assetType != "crypto" }.reduce(0) { $0 + $1.marketValue }
+    }
+    private var twdCrypto: Double {
+        investments.filter { $0.currencyCode == "TWD" && $0.assetType == "crypto" }.reduce(0) { $0 + $1.marketValue }
+    }
+    private var cardDebt: Double {
+        max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
+    }
+    private var netWorth: Double { twdCash + twdInvestments + twdCrypto - cardDebt }
+    private var hasForeignCurrency: Bool {
+        walletAccounts.contains { $0.currencyCode != "TWD" } || investments.contains { $0.currencyCode != "TWD" }
+    }
+
     private var monthTitle: String {
         Date.now.formatted(.dateTime.year().month(.wide))
     }
@@ -97,10 +147,10 @@ private struct OverviewView: View {
                         Text("總資產")
                             .font(.subheadline)
                             .foregroundStyle(AppTheme.secondaryText)
-                        Text("尚未建立資產資料")
+                        Text(money(netWorth))
                             .font(.system(size: 25, weight: .semibold, design: .rounded))
                             .foregroundStyle(.white)
-                        Text("完成現金、投資與信用卡資料設定後，這裡就能統計淨資產。")
+                        Text("台幣現金＋投資市值－信用卡未繳金額")
                             .font(.footnote)
                             .foregroundStyle(AppTheme.secondaryText)
                     }
@@ -136,16 +186,22 @@ private struct OverviewView: View {
                         .foregroundStyle(AppTheme.champagne)
 
                     LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                        if showCash { AssetSummaryCard(title: "現金", symbol: "banknote") }
-                        if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis") }
-                        if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle") }
-                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield") }
-                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up") }
-                        if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", isLiability: true) }
+                        if showCash { AssetSummaryCard(title: "現金／銀行", symbol: "banknote", value: money(twdCash), detail: "僅統計 TWD 帳戶") }
+                        if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") }
+                        if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") }
+                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "尚未設定", detail: "目前沒有保險資料表") }
+                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") }
+                        if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") }
+                    }
+
+                    if hasForeignCurrency {
+                        Text("注意：外幣帳戶及外幣投資尚未換算為台幣，因此不列入淨資產總額。")
+                            .font(.caption)
+                            .foregroundStyle(AppTheme.secondaryText)
                     }
 
                     if isLoading {
-                        ProgressView("正在更新本月收支…")
+                        ProgressView("正在更新財務資料…")
                             .tint(AppTheme.champagne)
                             .frame(maxWidth: .infinity)
                     }
@@ -200,17 +256,29 @@ private struct OverviewView: View {
         formatter.dateFormat = "yyyy-MM-dd"
         do {
             let userID = try await client.auth.session.user.id
-            let result: [OverviewTransaction] = try await client
-                .from("transactions")
+            async let monthRows: [OverviewTransaction] = client.from("transactions")
                 .select("kind,total_amount,occurred_on")
                 .eq("user_id", value: userID.uuidString)
                 .gte("occurred_on", value: formatter.string(from: start))
                 .lt("occurred_on", value: formatter.string(from: nextMonth))
-                .execute()
-                .value
-            rows = result
+                .execute().value
+            async let cashRows: [OverviewWalletAccount] = client.from("wallet_accounts")
+                .select("balance,currency_code").eq("is_active", value: true).execute().value
+            async let investmentRows: [OverviewInvestment] = client.from("investments")
+                .select("asset_type,currency_code,quantity,manual_price,latest_price")
+                .eq("is_archived", value: false).execute().value
+            async let chargeRows: [OverviewCardAmount] = client.from("transaction_splits")
+                .select("amount").eq("payment_method", value: "credit_card").execute().value
+            async let paymentRows: [OverviewCardAmount] = client.from("card_payments")
+                .select("amount").execute().value
+            let (m, c, i, ch, p) = try await (monthRows, cashRows, investmentRows, chargeRows, paymentRows)
+            rows = m
+            walletAccounts = c
+            investments = i
+            cardCharges = ch
+            cardPayments = p
         } catch {
-            errorMessage = "讀取本月收支失敗：\(error.localizedDescription)"
+            errorMessage = "讀取財務總覽失敗：\(error.localizedDescription)"
         }
     }
 }
@@ -218,21 +286,17 @@ private struct OverviewView: View {
 private struct AssetSummaryCard: View {
     let title: String
     let symbol: String
-    var isLiability = false
+    let value: String
+    let detail: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Image(systemName: symbol)
-                .font(.title3)
-                .foregroundStyle(isLiability ? AppTheme.loss : AppTheme.champagne)
-            Text(title)
-                .font(.subheadline)
-                .foregroundStyle(.white)
-            Text("尚未建立資料")
-                .font(.caption)
-                .foregroundStyle(AppTheme.secondaryText)
+        VStack(alignment: .leading, spacing: 9) {
+            Image(systemName: symbol).font(.title3).foregroundStyle(AppTheme.champagne)
+            Text(title).font(.subheadline).foregroundStyle(.white)
+            Text(value).font(.headline.weight(.semibold)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.7)
+            Text(detail).font(.caption2).foregroundStyle(AppTheme.secondaryText).lineLimit(2)
         }
-        .frame(maxWidth: .infinity, minHeight: 94, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: 116, alignment: .leading)
         .padding(16)
         .background(AppTheme.surface, in: RoundedRectangle(cornerRadius: 16))
     }

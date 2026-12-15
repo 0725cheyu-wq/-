@@ -124,6 +124,11 @@ private struct AuthenticationView: View {
     }
 }
 
+private struct DeleteCurrentMonthTransactionsParams: Encodable {
+    let p_delete_income: Bool
+    let p_delete_expense: Bool
+}
+
 struct SettingsView: View {
     let onSignOut: () -> Void
     @AppStorage("overview.showCash") private var showCash = true
@@ -135,6 +140,13 @@ struct SettingsView: View {
     @AppStorage("navigation.enabledFeatures") private var enabledRaw = "transactions,investments,creditCards,wallet"
     @AppStorage("navigation.featureOrder") private var orderRaw = "transactions,investments,creditCards,wallet"
     @State private var orderedFeatures = NavigationFeature.defaultOrder
+    @State private var deleteIncome = false
+    @State private var deleteExpense = false
+    @State private var showingDeleteConfirmation = false
+    @State private var isDeletingCurrentMonth = false
+    @State private var deletionAlert: String?
+    @AppStorage("data.refreshToken") private var dataRefreshToken = 0
+    private let client = SupabaseConfig.client
 
     var body: some View {
         NavigationStack {
@@ -165,6 +177,25 @@ struct SettingsView: View {
                     Text("這裡只控制總覽頁面的資產卡片，不會影響底部功能選單，也不會刪除資料。")
                 }
 
+                Section {
+                    Toggle("收入紀錄", isOn: $deleteIncome)
+                    Toggle("支出紀錄", isOn: $deleteExpense)
+                    Button(role: .destructive) {
+                        showingDeleteConfirmation = true
+                    } label: {
+                        if isDeletingCurrentMonth {
+                            Label("刪除中…", systemImage: "hourglass")
+                        } else {
+                            Label("刪除所選本月資料", systemImage: "trash")
+                        }
+                    }
+                    .disabled(isDeletingCurrentMonth || (!deleteIncome && !deleteExpense))
+                } header: {
+                    Text("刪除本月資料")
+                } footer: {
+                    Text("收入與支出可分開勾選。只會刪除本月所選紀錄，並同步調整相關錢包餘額；其他月份及未勾選的紀錄不受影響。")
+                }
+
                 Section("帳號") {
                     Button(role: .destructive, action: onSignOut) {
                         Label("登出帳號", systemImage: "rectangle.portrait.and.arrow.right")
@@ -178,6 +209,52 @@ struct SettingsView: View {
             .tint(AppTheme.champagne)
             .navigationTitle("設定")
             .onAppear { orderedFeatures = NavigationFeature.decodeOrder(orderRaw) }
+            .confirmationDialog(
+                "確定刪除本月所選紀錄？",
+                isPresented: $showingDeleteConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("刪除所選紀錄", role: .destructive) {
+                    Task { await deleteCurrentMonthRecords() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("此操作無法復原。只會刪除本月勾選的收入或支出，並同步回復錢包餘額。")
+            }
+            .alert("本月資料刪除", isPresented: Binding(
+                get: { deletionAlert != nil },
+                set: { if !$0 { deletionAlert = nil } }
+            )) {
+                Button("知道了", role: .cancel) { deletionAlert = nil }
+            } message: {
+                Text(deletionAlert ?? "")
+            }
+        }
+    }
+
+    @MainActor
+    private func deleteCurrentMonthRecords() async {
+        guard deleteIncome || deleteExpense else { return }
+        isDeletingCurrentMonth = true
+        defer { isDeletingCurrentMonth = false }
+
+        do {
+            let deletedCount: Int = try await client.rpc(
+                "delete_current_month_transactions",
+                params: DeleteCurrentMonthTransactionsParams(
+                    p_delete_income: deleteIncome,
+                    p_delete_expense: deleteExpense
+                )
+            ).execute().value
+
+            dataRefreshToken += 1
+            deleteIncome = false
+            deleteExpense = false
+            deletionAlert = deletedCount == 0
+                ? "本月沒有符合所選條件的紀錄。"
+                : "已刪除本月所選紀錄，共 \(deletedCount) 筆。相關錢包餘額已同步調整。"
+        } catch {
+            deletionAlert = "刪除失敗：\(error.localizedDescription)"
         }
     }
 

@@ -10,6 +10,7 @@ private struct FinanceTransaction: Decodable, Identifiable {
     let totalAmount: Double
     let currencyCode: String
     let note: String?
+    let walletAccountID: UUID?
 
     enum CodingKeys: String, CodingKey {
         case id
@@ -20,21 +21,38 @@ private struct FinanceTransaction: Decodable, Identifiable {
         case totalAmount = "total_amount"
         case currencyCode = "currency_code"
         case note
+        case walletAccountID = "wallet_account_id"
     }
 }
 
-private struct TransactionPayload: Encodable {
-    let user_id: UUID
-    let kind: String
-    let occurred_on: String
+private struct TransactionWalletAccount: Decodable, Identifiable {
+    let id: UUID
     let name: String
-    let total_amount: Double
-    let currency_code: String
-    let note: String?
+    let balance: Double
+    let currencyCode: String
+    enum CodingKeys: String, CodingKey {
+        case id, name, balance
+        case currencyCode = "currency_code"
+    }
+}
+
+private struct SaveWalletTransactionParams: Encodable {
+    let p_transaction_id: UUID?
+    let p_wallet_account_id: UUID
+    let p_kind: String
+    let p_occurred_on: String
+    let p_name: String
+    let p_total_amount: Double
+    let p_note: String?
+}
+
+private struct DeleteWalletTransactionParams: Encodable {
+    let p_transaction_id: UUID
 }
 
 struct TransactionsView: View {
     @State private var transactions: [FinanceTransaction] = []
+    @State private var walletAccounts: [TransactionWalletAccount] = []
     @State private var isLoading = true
     @State private var isSaving = false
     @State private var showingEditor = false
@@ -124,8 +142,8 @@ struct TransactionsView: View {
             .sheet(isPresented: $showingEditor, onDismiss: {
                 editingTransaction = nil
             }) {
-                TransactionEditorView(transaction: editingTransaction) { kind, name, amount, date, note in
-                    await saveTransaction(kind: kind, name: name, amount: amount, date: date, note: note)
+                TransactionEditorView(transaction: editingTransaction, accounts: walletAccounts) { kind, name, amount, date, note, accountID in
+                    await saveTransaction(kind: kind, name: name, amount: amount, date: date, note: note, accountID: accountID)
                 }
                 .preferredColorScheme(.dark)
             }
@@ -232,18 +250,24 @@ struct TransactionsView: View {
         do {
             let rows: [FinanceTransaction] = try await client
                 .from("transactions")
-                .select("id,user_id,kind,occurred_on,name,total_amount,currency_code,note")
+                .select("id,user_id,kind,occurred_on,name,total_amount,currency_code,note,wallet_account_id")
                 .order("occurred_on", ascending: false)
                 .execute()
                 .value
             transactions = rows
+            let accounts: [TransactionWalletAccount] = try await client.from("wallet_accounts")
+                .select("id,name,balance,currency_code")
+                .eq("is_active", value: true)
+                .order("created_at", ascending: true)
+                .execute().value
+            walletAccounts = accounts
         } catch {
             errorMessage = "讀取收支資料失敗：\(error.localizedDescription)"
         }
     }
 
     @MainActor
-    private func saveTransaction(kind: String, name: String, amount: Double, date: Date, note: String) async -> Bool {
+    private func saveTransaction(kind: String, name: String, amount: Double, date: Date, note: String, accountID: UUID) async -> Bool {
         guard amount > 0, !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
             errorMessage = "請輸入項目名稱及大於 0 的金額。"
             return false
@@ -251,29 +275,20 @@ struct TransactionsView: View {
         isSaving = true
         defer { isSaving = false }
         do {
-            let userID = try await client.auth.session.user.id
             let formatter = DateFormatter()
             formatter.calendar = Calendar(identifier: .gregorian)
             formatter.locale = Locale(identifier: "en_US_POSIX")
             formatter.dateFormat = "yyyy-MM-dd"
-            let payload = TransactionPayload(
-                user_id: userID,
-                kind: kind,
-                occurred_on: formatter.string(from: date),
-                name: name.trimmingCharacters(in: .whitespacesAndNewlines),
-                total_amount: amount,
-                currency_code: "TWD",
-                note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
+            let params = SaveWalletTransactionParams(
+                p_transaction_id: editingTransaction?.id,
+                p_wallet_account_id: accountID,
+                p_kind: kind,
+                p_occurred_on: formatter.string(from: date),
+                p_name: name.trimmingCharacters(in: .whitespacesAndNewlines),
+                p_total_amount: amount,
+                p_note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
             )
-
-            if let editingTransaction {
-                try await client.from("transactions")
-                    .update(payload)
-                    .eq("id", value: editingTransaction.id.uuidString)
-                    .execute()
-            } else {
-                try await client.from("transactions").insert(payload).execute()
-            }
+            try await client.rpc("save_wallet_transaction", params: params).execute()
             await loadTransactions()
             return true
         } catch {
@@ -285,10 +300,8 @@ struct TransactionsView: View {
     @MainActor
     private func deleteTransaction(_ item: FinanceTransaction) async {
         do {
-            try await client.from("transactions")
-                .delete()
-                .eq("id", value: item.id.uuidString)
-                .execute()
+            try await client.rpc("delete_wallet_transaction",
+                params: DeleteWalletTransactionParams(p_transaction_id: item.id)).execute()
             await loadTransactions()
         } catch {
             errorMessage = "刪除失敗：\(error.localizedDescription)"
@@ -298,7 +311,8 @@ struct TransactionsView: View {
 
 private struct TransactionEditorView: View {
     let transaction: FinanceTransaction?
-    let onSave: (String, String, Double, Date, String) async -> Bool
+    let accounts: [TransactionWalletAccount]
+    let onSave: (String, String, Double, Date, String, UUID) async -> Bool
 
     @Environment(\.dismiss) private var dismiss
     @State private var kind: String
@@ -306,17 +320,21 @@ private struct TransactionEditorView: View {
     @State private var amountText: String
     @State private var date: Date
     @State private var note: String
+    @State private var accountID: UUID?
     @State private var isSaving = false
     @State private var localError: String?
 
-    init(transaction: FinanceTransaction?, onSave: @escaping (String, String, Double, Date, String) async -> Bool) {
+    init(transaction: FinanceTransaction?, accounts: [TransactionWalletAccount],
+         onSave: @escaping (String, String, Double, Date, String, UUID) async -> Bool) {
         self.transaction = transaction
+        self.accounts = accounts
         self.onSave = onSave
         _kind = State(initialValue: transaction?.kind ?? "expense")
         _name = State(initialValue: transaction?.name ?? "")
         _amountText = State(initialValue: transaction.map { String($0.totalAmount) } ?? "")
         _date = State(initialValue: transaction.flatMap { Self.parseDate($0.occurredOn) } ?? Date())
         _note = State(initialValue: transaction?.note ?? "")
+        _accountID = State(initialValue: transaction?.walletAccountID ?? accounts.first?.id)
     }
 
     var body: some View {
@@ -328,6 +346,20 @@ private struct TransactionEditorView: View {
                         Text("收入").tag("income")
                     }
                     .pickerStyle(.segmented)
+                }
+
+                Section(kind == "income" ? "入帳帳戶" : "扣款帳戶") {
+                    if accounts.isEmpty {
+                        Text("請先到「錢包」新增 TWD 銀行或現金帳戶。")
+                            .foregroundStyle(AppTheme.loss)
+                    } else {
+                        Picker("選擇帳戶", selection: $accountID) {
+                            ForEach(accounts.filter { $0.currencyCode == "TWD" }) { account in
+                                Text("\(account.name)（餘額 \(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
+                                    .tag(Optional(account.id))
+                            }
+                        }
+                    }
                 }
 
                 Section("基本資料") {
@@ -366,7 +398,7 @@ private struct TransactionEditorView: View {
                             Text("儲存")
                         }
                     }
-                    .disabled(isSaving)
+                    .disabled(isSaving || accounts.filter { $0.currencyCode == "TWD" }.isEmpty || accountID == nil)
                     .foregroundStyle(AppTheme.champagne)
                 }
             }
@@ -384,7 +416,11 @@ private struct TransactionEditorView: View {
             return
         }
         isSaving = true
-        let saved = await onSave(kind, name, amount, date, note)
+        guard let accountID, accounts.contains(where: { $0.id == accountID && $0.currencyCode == "TWD" }) else {
+            localError = "請先新增並選擇 TWD 銀行／現金帳戶。"
+            return
+        }
+        let saved = await onSave(kind, name, amount, date, note, accountID)
         isSaving = false
         if saved { dismiss() }
     }

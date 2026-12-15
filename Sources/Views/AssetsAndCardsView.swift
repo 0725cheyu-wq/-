@@ -197,9 +197,9 @@ private struct InvestmentEditor: View {
         _type = State(initialValue: existing?.assetType ?? "tw_stock")
         _symbol = State(initialValue: existing?.symbol ?? "")
         _currency = State(initialValue: existing?.currencyCode ?? "TWD")
-        _price = State(initialValue: existing?.manualPrice.map(String.init) ?? "")
-        _quantity = State(initialValue: existing?.quantity.map(String.init) ?? "0")
-        _costBasis = State(initialValue: existing?.costBasis.map(String.init) ?? "0")
+        _price = State(initialValue: existing?.manualPrice.map { value in String(describing: value) } ?? "")
+        _quantity = State(initialValue: existing?.quantity.map { value in String(describing: value) } ?? "0")
+        _costBasis = State(initialValue: existing?.costBasis.map { value in String(describing: value) } ?? "0")
     }
 
     var body: some View {

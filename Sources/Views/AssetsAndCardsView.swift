@@ -105,43 +105,59 @@ struct InvestmentsView: View {
     private var cryptoItems: [InvestmentRecord] { items.filter { $0.assetType == "crypto" } }
 
     @ViewBuilder private func investmentRow(_ item: InvestmentRecord) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(item.name).font(.headline)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.name).font(.headline)
+                    Text(item.symbol ?? item.assetType).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                }
                 Spacer()
-                Text((quotePrice(for: item) ?? item.displayPrice).map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格").foregroundStyle(AppTheme.champagne)
+                VStack(alignment: .trailing, spacing: 3) {
+                    Text((quotePrice(for: item) ?? item.displayPrice).map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格")
+                        .font(.headline.monospacedDigit()).foregroundStyle(AppTheme.champagne)
+                    Text(item.currencyCode).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                }
             }
-            HStack {
-                Text(item.symbol ?? item.assetType)
-                Spacer()
-                Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
-            }.font(.caption).foregroundStyle(AppTheme.secondaryText)
             if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
-                Text("錢包：\(wallet)").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                Label(wallet, systemImage: "wallet.bifold").font(.caption).foregroundStyle(AppTheme.secondaryText)
             }
-            HStack(alignment: .top, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.assetType == "crypto" ? "持有數量" : "持有股數").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                    Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8)))).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+            VStack(spacing: 0) {
+                HStack(spacing: 6) {
+                    Text(item.assetType == "crypto" ? "持有數量" : "持有股數").frame(maxWidth: .infinity, alignment: .leading)
+                    Text("投入成本").frame(maxWidth: .infinity, alignment: .center)
+                    Text("目前市值").frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Spacer(minLength: 2)
-                VStack(alignment: .center, spacing: 2) {
-                    Text("投入成本").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                    Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                .font(.caption2.weight(.medium)).foregroundStyle(AppTheme.secondaryText)
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                Divider().overlay(AppTheme.secondaryText.opacity(0.25))
+                HStack(spacing: 6) {
+                    Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))")
+                        .frame(maxWidth: .infinity, alignment: .center)
+                    Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價")
+                        .frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                Spacer(minLength: 2)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                    Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
-                }
-            }.padding(.vertical, 2)
+                .font(.subheadline.weight(.semibold).monospacedDigit())
+                .lineLimit(1).minimumScaleFactor(0.72)
+                .padding(.horizontal, 10).padding(.vertical, 10)
+            }
+            .background(AppTheme.background.opacity(0.72))
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
             HStack(spacing: 10) {
-                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: { Label("買入", systemImage: "plus.circle") }.buttonStyle(.bordered).tint(AppTheme.profit)
-                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "sell") } label: { Label("賣出", systemImage: "minus.circle") }.buttonStyle(.bordered).tint(AppTheme.loss)
+                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: {
+                    Label("買入", systemImage: "plus.circle")
+                }.buttonStyle(.bordered).tint(AppTheme.profit)
+                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "sell") } label: {
+                    Label("賣出", systemImage: "minus.circle")
+                }.buttonStyle(.bordered).tint(AppTheme.loss)
+                Spacer()
+                Text("點擊編輯").font(.caption2).foregroundStyle(AppTheme.secondaryText)
             }.font(.caption)
         }
-        .padding(.vertical, 4).contentShape(Rectangle())
-        .onTapGesture { editingItem = item }
+        .padding(14).background(AppTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle()).onTapGesture { editingItem = item }
         .swipeActions(edge: .trailing, allowsFullSwipe: false) {
             Button(role: .destructive) { Task { await delete(item) } } label: { Label("刪除", systemImage: "trash") }
             Button { editingItem = item } label: { Label("編輯", systemImage: "pencil") }.tint(AppTheme.champagne)
@@ -151,7 +167,6 @@ struct InvestmentsView: View {
             Button("刪除", systemImage: "trash", role: .destructive) { Task { await delete(item) } }
         }
     }
-
     var body: some View {
         NavigationStack {
             List {
@@ -386,110 +401,138 @@ private struct InvestmentEditor: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section("投資標的") {
-                    if type == "crypto" {
-                        Picker("幣種", selection: $symbol) {
-                            Text("Bitcoin（BTC）").tag("BTC")
-                            Text("Ethereum（ETH）").tag("ETH")
-                            Text("Solana（SOL）").tag("SOL")
-                            Text("BNB").tag("BNB")
-                            Text("XRP").tag("XRP")
-                            Text("USDT").tag("USDT")
-                            Text("USDC").tag("USDC")
-                            Text("其他／自訂").tag("CUSTOM")
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    editorCard(title: "資產類型", subtitle: "先選擇要新增的投資種類") {
+                        Picker("類型", selection: $type) {
+                            Text("台股").tag("tw_stock")
+                            Text("美股").tag("us_stock")
+                            Text("港股").tag("hk_stock")
+                            Text("ETF").tag("etf")
+                            Text("加密貨幣").tag("crypto")
+                            Text("基金").tag("fund")
+                            Text("其他").tag("other")
                         }
-                        .pickerStyle(.menu).tint(AppTheme.champagne)
-                        if symbol == "CUSTOM" || !["BTC","ETH","SOL","BNB","XRP","USDT","USDC"].contains(symbol) {
-                            TextField("自訂幣種代號（例如 ADA）", text: $symbol)
-                                .textInputAutocapitalization(.characters)
+                        .pickerStyle(.segmented)
+                        .onChange(of: type) { _, newValue in
+                            if newValue == "crypto" && currency == "TWD" { currency = "USD" }
+                            if newValue != "crypto" { walletName = "" }
                         }
-                        TextField("幣種名稱", text: $name)
-                    } else {
-                        TextField("名稱或代碼（例如：台積電／2330）", text: $name)
-                            .textFieldStyle(.roundedBorder).foregroundStyle(.white)
-                            .listRowBackground(AppTheme.background.opacity(0.9))
-                        TextField("股票代號（可輸入名稱或代碼）", text: $symbol)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(.white)
-                        .listRowBackground(AppTheme.background.opacity(0.9))
-                    let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if type == "tw_stock", !query.isEmpty {
-                        let matches = stocks.filter {
-                            $0.code.localizedCaseInsensitiveContains(query) ||
-                            $0.name.localizedCaseInsensitiveContains(query)
-                        }.prefix(8)
-                        ForEach(Array(matches)) { stock in
-                            Button {
-                                name = stock.name
-                                symbol = stock.code
-                                currency = "TWD"
-                                type = "tw_stock"
-                            } label: {
-                                HStack {
-                                    Text(stock.name)
-                                    Spacer()
-                                    Text(stock.code).foregroundStyle(AppTheme.secondaryText)
+                    }
+                    editorCard(title: type == "crypto" ? "幣種資料" : "投資標的", subtitle: "輸入名稱、代號與價格") {
+                        if type == "crypto" {
+                            Picker("幣種", selection: $symbol) {
+                                Text("Bitcoin（BTC）").tag("BTC")
+                                Text("Ethereum（ETH）").tag("ETH")
+                                Text("Solana（SOL）").tag("SOL")
+                                Text("BNB").tag("BNB")
+                                Text("XRP").tag("XRP")
+                                Text("USDT").tag("USDT")
+                                Text("USDC").tag("USDC")
+                                Text("其他／自訂").tag("CUSTOM")
+                            }.tint(AppTheme.champagne)
+                            if symbol == "CUSTOM" || !["BTC","ETH","SOL","BNB","XRP","USDT","USDC"].contains(symbol) {
+                                editorField("自訂幣種代號", placeholder: "例如 ADA", text: $symbol)
+                                    .textInputAutocapitalization(.characters)
+                            }
+                            editorField("幣種名稱", placeholder: "例如 Bitcoin", text: $name)
+                        } else {
+                            editorField("名稱", placeholder: "例如 台積電", text: $name)
+                            editorField("股票代號", placeholder: "例如 2330", text: $symbol)
+                            let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
+                            if type == "tw_stock", !query.isEmpty {
+                                let matches = stocks.filter {
+                                    $0.code.localizedCaseInsensitiveContains(query) ||
+                                    $0.name.localizedCaseInsensitiveContains(query)
+                                }.prefix(8)
+                                if !matches.isEmpty {
+                                    VStack(spacing: 0) {
+                                        ForEach(Array(matches)) { stock in
+                                            Button {
+                                                name = stock.name
+                                                symbol = stock.code
+                                                currency = "TWD"
+                                                type = "tw_stock"
+                                            } label: {
+                                                HStack {
+                                                    Text(stock.name).foregroundStyle(.primary)
+                                                    Spacer()
+                                                    Text(stock.code).foregroundStyle(AppTheme.secondaryText)
+                                                }.padding(.vertical, 8)
+                                            }
+                                            Divider()
+                                        }
+                                    }
                                 }
                             }
                         }
+                        Picker("幣別", selection: $currency) {
+                            Text("TWD").tag("TWD")
+                            Text("USD").tag("USD")
+                            Text("HKD").tag("HKD")
+                        }.tint(AppTheme.champagne)
+                        editorField("目前單價", placeholder: "選填，手動輸入", text: $price)
+                            .keyboardType(.decimalPad)
                     }
+                    if type == "crypto" {
+                        editorCard(title: "存放錢包", subtitle: "可填交易所或自行保管的錢包名稱") {
+                            editorField("錢包／交易所", placeholder: "例如 Binance、MAX、冷錢包", text: $walletName)
+                        }
                     }
-                    Picker("類型", selection: $type) {
-                        Text("台股").tag("tw_stock")
-                        Text("美股").tag("us_stock")
-                        Text("港股").tag("hk_stock")
-                        Text("ETF").tag("etf")
-                        Text("加密貨幣").tag("crypto")
-                        Text("基金").tag("fund")
-                        Text("其他").tag("other")
+                    editorCard(title: "持有資料", subtitle: "持有數量與投入成本會固定顯示在持有清單") {
+                        editorField(type == "crypto" ? "持有數量" : "持有股數", placeholder: "輸入持有數量", text: $quantity)
+                            .keyboardType(.decimalPad)
+                        Divider().overlay(AppTheme.secondaryText.opacity(0.2))
+                        editorField("投入成本", placeholder: "輸入累計投入金額", text: $costBasis)
+                            .keyboardType(.decimalPad)
                     }
-                    .pickerStyle(.menu)
-                    .tint(AppTheme.champagne)
-                    .listRowBackground(AppTheme.surface)
-                    Picker("幣別", selection: $currency) {
-                        Text("TWD").tag("TWD"); Text("USD").tag("USD"); Text("HKD").tag("HKD")
+                    if let error {
+                        Text(error).font(.footnote).foregroundStyle(AppTheme.loss).padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(AppTheme.loss.opacity(0.1))
+                            .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .pickerStyle(.menu)
-                    .tint(AppTheme.champagne)
-                    .listRowBackground(AppTheme.surface)
-                    TextField("手動價格（選填）", text: $price)
-                        .keyboardType(.decimalPad)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(.white)
-                        .listRowBackground(AppTheme.background.opacity(0.9))
-                }
-                if type == "crypto" {
-                    Section("存放錢包") {
-                        TextField("錢包／交易所名稱（例如 Binance、MAX、冷錢包）", text: $walletName)
-                    }
-                }
-                Section {
-                    Text("此區固定顯示，可隨時調整持有股數與投入成本；不會改動錢包餘額。")
-                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
-                    TextField("持有股數", text: $quantity)
-                        .keyboardType(.decimalPad)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(.white)
-                        .listRowBackground(AppTheme.background.opacity(0.9))
-                    TextField("投入成本", text: $costBasis)
-                        .keyboardType(.decimalPad)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(.white)
-                        .listRowBackground(AppTheme.background.opacity(0.9))
-                } header: { Text("持有資料") }
-                if let error { Text(error).foregroundStyle(AppTheme.loss) }
+                }.padding(16)
             }
-            .scrollContentBackground(.hidden).background(AppTheme.background)
+            .background(AppTheme.background)
             .navigationTitle(existing == nil ? "新增投資標的" : "編輯投資標的")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 14, weight: .semibold)) }
+                        .accessibilityLabel("取消")
+                }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }.disabled(saving)
+                    Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }
+                        .fontWeight(.semibold).disabled(saving)
                 }
             }
-        }.tint(AppTheme.champagne)
+        }
+        .tint(AppTheme.champagne)
+        .preferredColorScheme(.dark)
+    }
+
+    @ViewBuilder private func editorCard<Content: View>(title: String, subtitle: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.headline)
+                Text(subtitle).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            }
+            content()
+        }
+        .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func editorField(_ title: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(AppTheme.secondaryText)
+            TextField(placeholder, text: text)
+                .padding(.horizontal, 12).padding(.vertical, 11)
+                .background(AppTheme.background.opacity(0.9))
+                .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
     }
 
     private func submit() async {

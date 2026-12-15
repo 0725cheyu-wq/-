@@ -281,8 +281,11 @@ private struct OverviewView: View {
             .sheet(isPresented: $showInsuranceSheet) { InsuranceView().preferredColorScheme(.dark) }
             .sheet(isPresented: $showNotificationsSheet) { NotificationsView().preferredColorScheme(.dark) }
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .refreshable { await loadMonth() }
-            .task { await loadMonth() }
+            .refreshable { await loadMonth(); await ReminderScheduler.refresh(client: client) }
+            .task {
+                await loadMonth()
+                await ReminderScheduler.refresh(client: client)
+            }
             .alert("總覽資料", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }

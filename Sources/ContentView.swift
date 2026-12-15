@@ -304,6 +304,9 @@ private struct OverviewView: View {
             investments = i
             cardCharges = ch
             cardPayments = p
+        } catch is CancellationError {
+            // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
+            return
         } catch {
             errorMessage = "讀取財務總覽失敗：\(error.localizedDescription)"
         }

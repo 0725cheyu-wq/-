@@ -126,7 +126,7 @@ struct InvestmentsView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
-                    Text((quotePrice(for: item) ?? item.displayPrice).map { formattedAmount($0) } ?? "未設定價格")
+                    Text((quotePrice(for: item) ?? item.displayPrice).map { formattedPrice($0) } ?? "未設定價格")
                         .font(.headline.monospacedDigit()).foregroundStyle(AppTheme.champagne)
                     Text(item.currencyCode).font(.caption2).foregroundStyle(AppTheme.secondaryText)
                 }
@@ -136,7 +136,7 @@ struct InvestmentsView: View {
                     Text(item.assetType == "crypto" ? "持有均價" : "每股均價")
                         .font(.caption).foregroundStyle(AppTheme.secondaryText)
                     Spacer()
-                    Text("\(item.currencyCode) \(formattedAmount(averageCost))")
+                    Text("\(item.currencyCode) \(formattedPrice(averageCost))")
                         .font(.subheadline.weight(.semibold).monospacedDigit())
                         .foregroundStyle(AppTheme.champagne)
                 }
@@ -154,11 +154,11 @@ struct InvestmentsView: View {
                 .padding(.horizontal, 10).padding(.vertical, 8)
                 Divider().overlay(AppTheme.secondaryText.opacity(0.25))
                 HStack(spacing: 6) {
-                    Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
+                    Text((item.quantity ?? 0).formatted(.number.grouping(.automatic).precision(.fractionLength(0))))
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text("\(item.currencyCode) \(formattedAmount(item.costBasis ?? 0))")
+                    Text("\(item.currencyCode) \(formattedIntegerAmount(item.costBasis ?? 0))")
                         .frame(maxWidth: .infinity, alignment: .center)
-                    Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \(formattedAmount($0))" } ?? "尚無報價")
+                    Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \(formattedIntegerAmount($0))" } ?? "尚無報價")
                         .frame(maxWidth: .infinity, alignment: .trailing)
                 }
                 .font(.subheadline.weight(.semibold).monospacedDigit())
@@ -301,8 +301,12 @@ struct InvestmentsView: View {
         return totalCost / quantity
     }
 
-    private func formattedAmount(_ value: Double) -> String {
+    private func formattedPrice(_ value: Double) -> String {
         value.formatted(.number.grouping(.automatic).precision(.fractionLength(0...2)))
+    }
+
+    private func formattedIntegerAmount(_ value: Double) -> String {
+        value.formatted(.number.grouping(.automatic).precision(.fractionLength(0)))
     }
 
     @MainActor private func loadTWSEResults() async {
@@ -626,7 +630,7 @@ private struct InvestmentTradeEditor: View {
                     LabeledContent("投資標的", value: request.investment.name)
                     LabeledContent("幣別", value: request.investment.currencyCode)
                     if request.tradeType == "sell" {
-                        LabeledContent("目前持有股數", value: (request.investment.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
+                        LabeledContent("目前持有股數", value: (request.investment.quantity ?? 0).formatted(.number.grouping(.automatic).precision(.fractionLength(0))))
                     }
                 }
                 Section(request.tradeType == "buy" ? "扣款帳戶" : "收款帳戶") {

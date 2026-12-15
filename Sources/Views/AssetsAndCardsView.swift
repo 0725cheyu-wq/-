@@ -224,7 +224,7 @@ struct InvestmentsView: View {
                 InvestmentEditor(existing: item, stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis, walletName in
                     guard let id else { return false }
                     return await update(id: id, name: name, type: type, symbol: symbol,
-                                        currency: currency, price: price, quantity: quantity, costBasis: costBasis)
+                                        currency: currency, price: price, quantity: quantity, costBasis: costBasis, walletName: walletName)
                 }
                 .preferredColorScheme(.dark)
             }
@@ -370,7 +370,7 @@ private struct InvestmentUpdatePayload: Encodable {
 private struct InvestmentEditor: View {
     let existing: InvestmentRecord?
     let stocks: [TWSEStockSuggestion]
-    let onSave: (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool
+    let onSave: (UUID?, String, String, String, String, Double?, Double, Double, String?) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var type: String

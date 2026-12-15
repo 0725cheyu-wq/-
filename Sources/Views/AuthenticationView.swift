@@ -143,7 +143,9 @@ struct SettingsView: View {
     @State private var deleteIncome = false
     @State private var deleteExpense = false
     @State private var showingDeleteConfirmation = false
+    @State private var showingClearAllConfirmation = false
     @State private var isDeletingCurrentMonth = false
+    @State private var isClearingAllData = false
     @State private var deletionAlert: String?
     @AppStorage("data.refreshToken") private var dataRefreshToken = 0
     private let client = SupabaseConfig.client
@@ -196,6 +198,23 @@ struct SettingsView: View {
                     Text("收入與支出可分開勾選。只會刪除本月所選紀錄，並同步調整相關錢包餘額；其他月份及未勾選的紀錄不受影響。")
                 }
 
+                Section {
+                    Button(role: .destructive) {
+                        showingClearAllConfirmation = true
+                    } label: {
+                        if isClearingAllData {
+                            Label("清空中…", systemImage: "hourglass")
+                        } else {
+                            Label("清空所有資料", systemImage: "trash.slash")
+                        }
+                    }
+                    .disabled(isClearingAllData || isDeletingCurrentMonth)
+                } header: {
+                    Text("清空所有資料")
+                } footer: {
+                    Text("會永久刪除所有月份的收支、錢包、信用卡、投資、保險、預算、報表及自訂分類；登入帳號會保留。此操作無法復原。")
+                }
+
                 Section("帳號") {
                     Button(role: .destructive, action: onSignOut) {
                         Label("登出帳號", systemImage: "rectangle.portrait.and.arrow.right")
@@ -221,7 +240,19 @@ struct SettingsView: View {
             } message: {
                 Text("此操作無法復原。只會刪除本月勾選的收入或支出，並同步回復錢包餘額。")
             }
-            .alert("本月資料刪除", isPresented: Binding(
+            .confirmationDialog(
+                "確定清空這個帳號的所有財務資料？",
+                isPresented: $showingClearAllConfirmation,
+                titleVisibility: .visible
+            ) {
+                Button("永久清空所有資料", role: .destructive) {
+                    Task { await clearAllUserData() }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("所有月份的收支、錢包帳戶、信用卡、投資、股息、保險、預算、報表、資產歷史及自訂分類都會刪除。登入帳號保留，資料無法復原。")
+            }
+            .alert("資料刪除結果", isPresented: Binding(
                 get: { deletionAlert != nil },
                 set: { if !$0 { deletionAlert = nil } }
             )) {
@@ -252,9 +283,24 @@ struct SettingsView: View {
             deleteExpense = false
             deletionAlert = deletedCount == 0
                 ? "本月沒有符合所選條件的紀錄。"
-                : "已刪除本月所選紀錄，共 \(deletedCount) 筆。相關錢包餘額已同步調整。"
+                : "已刪除本月所選紀錄，共 \(deletedCount) 筆。錢包餘額已調整；若沖回金額超過現有餘額，餘額會歸零，不會阻擋刪除。"
         } catch {
             deletionAlert = "刪除失敗：\(error.localizedDescription)"
+        }
+    }
+
+    @MainActor
+    private func clearAllUserData() async {
+        isClearingAllData = true
+        defer { isClearingAllData = false }
+        do {
+            let deletedCount: Int = try await client.rpc("clear_all_user_data").execute().value
+            dataRefreshToken += 1
+            deleteIncome = false
+            deleteExpense = false
+            deletionAlert = "已清空所有財務資料，共刪除或清除 \(deletedCount) 筆資料。你的登入帳號已保留。"
+        } catch {
+            deletionAlert = "清空失敗：\(error.localizedDescription)"
         }
     }
 

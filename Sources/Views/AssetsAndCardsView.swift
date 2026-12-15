@@ -117,7 +117,7 @@ struct InvestmentsView: View {
                 Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
             }.font(.caption).foregroundStyle(AppTheme.secondaryText)
             if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
-                Text("錢包：\\(wallet)").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                Text("錢包：\(wallet)").font(.caption2).foregroundStyle(AppTheme.secondaryText)
             }
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -127,12 +127,12 @@ struct InvestmentsView: View {
                 Spacer(minLength: 2)
                 VStack(alignment: .center, spacing: 2) {
                     Text("投入成本").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                    Text("\\(item.currencyCode) \\((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 }
                 Spacer(minLength: 2)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                    Text(holdingMarketValue(for: item).map { "\\(item.currencyCode) \\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                    Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
                 }
             }.padding(.vertical, 2)
             HStack(spacing: 10) {
@@ -307,7 +307,7 @@ struct InvestmentsView: View {
             await load()
             return true
         } catch {
-            errorMessage = "修改投資資料失敗：\\(error.localizedDescription)"
+            errorMessage = "修改投資資料失敗：\(error.localizedDescription)"
             return false
         }
     }

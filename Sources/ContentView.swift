@@ -145,6 +145,8 @@ private struct OverviewView: View {
     @State private var cardPayments: [OverviewCardAmount] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
+    @State private var showInsuranceSheet = false
+    @State private var showNotificationsSheet = false
     @AppStorage("overview.showCash") private var showCash = true
     @AppStorage("overview.showInvestments") private var showInvestments = true
     @AppStorage("overview.showCrypto") private var showCrypto = true
@@ -238,7 +240,7 @@ private struct OverviewView: View {
                         if showCash { AssetSummaryCard(title: "現金／銀行", symbol: "banknote", value: money(twdCash), detail: "僅統計 TWD 帳戶") { onNavigate(.wallet) } }
                         if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
-                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "尚未設定", detail: "目前沒有保險資料表") { } }
+                        if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "保單管理", detail: "保費、扣款週期及到期提醒") { showInsuranceSheet = true } }
                         if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") { } }
                         if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") { onNavigate(.creditCards) } }
                     }
@@ -259,6 +261,15 @@ private struct OverviewView: View {
             }
             .background(AppTheme.background.ignoresSafeArea())
             .navigationTitle("財務總覽")
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { showNotificationsSheet = true } label: {
+                        Image(systemName: "envelope").font(.title3).foregroundStyle(AppTheme.champagne)
+                    }.accessibilityLabel("通知中心")
+                }
+            }
+            .sheet(isPresented: $showInsuranceSheet) { InsuranceView().preferredColorScheme(.dark) }
+            .sheet(isPresented: $showNotificationsSheet) { NotificationsView().preferredColorScheme(.dark) }
             .toolbarColorScheme(.dark, for: .navigationBar)
             .refreshable { await loadMonth() }
             .task { await loadMonth() }

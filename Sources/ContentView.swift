@@ -200,6 +200,7 @@ private struct OverviewView: View {
     @State private var errorMessage: String?
     @State private var showInsuranceSheet = false
     @State private var showNotificationsSheet = false
+    @State private var showForeignCurrencySheet = false
     @AppStorage("overview.showCash") private var showCash = true
     @AppStorage("overview.showInvestments") private var showInvestments = true
     @AppStorage("overview.showCrypto") private var showCrypto = true
@@ -241,6 +242,11 @@ private struct OverviewView: View {
     }
     private var hasForeignCurrency: Bool {
         walletAccounts.contains { $0.currencyCode != "TWD" } || investments.contains { $0.currencyCode != "TWD" }
+    }
+
+    private var foreignCurrencySummary: String {
+        let foreign = walletAccounts.filter { $0.currencyCode != "TWD" }
+        return foreign.isEmpty ? "尚未設定" : "\(foreign.count) 個外幣帳戶"
     }
 
     private var monthTitle: String {
@@ -314,7 +320,7 @@ private struct OverviewView: View {
                         if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "保單管理", detail: "保費、扣款週期及到期提醒") { showInsuranceSheet = true } }
-                        if showOtherAssets { AssetSummaryCard(title: "其他資產", symbol: "square.stack.3d.up", value: "尚未設定", detail: "目前沒有其他資產資料表") { } }
+                        if showOtherAssets { AssetSummaryCard(title: "其他資產／外幣", symbol: "banknote", value: foreignCurrencySummary, detail: "查看及管理各銀行外幣餘額") { showForeignCurrencySheet = true } }
                         if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") { onNavigate(.creditCards) } }
                     }
 
@@ -342,6 +348,7 @@ private struct OverviewView: View {
                 }
             }
             .sheet(isPresented: $showInsuranceSheet) { InsuranceView().preferredColorScheme(.dark) }
+            .sheet(isPresented: $showForeignCurrencySheet) { WalletView(foreignOnly: true).preferredColorScheme(.dark) }
             .sheet(isPresented: $showNotificationsSheet) { NotificationsView().preferredColorScheme(.dark) }
             .sheet(isPresented: $showAssetHistory) {
                 AssetHistoryView(points: assetHistory, currentMarketValue: investmentMarketValue, currentInvested: totalInvested)

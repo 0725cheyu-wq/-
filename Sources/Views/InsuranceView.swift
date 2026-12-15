@@ -132,7 +132,7 @@ struct InsuranceView: View {
                 .select("id,company_name,policy_name,insurance_type,insured_person,premium_amount,currency_code,payment_cycle,next_payment_date,coverage_amount,coverage_start,coverage_end,note")
                 .eq("is_active", value: true).order("next_payment_date").execute().value
             await ReminderScheduler.refresh(client: client)
-        } catch { error = "讀取保單失敗：\(error.localizedDescription)" }
+        } catch { self.error = "讀取保單失敗：\(error.localizedDescription)" }
     }
 
     private func save(id: UUID?, values: InsuranceFormValues) async -> Bool {
@@ -149,7 +149,7 @@ struct InsuranceView: View {
             else { try await client.from("insurance_policies").insert(payload).execute() }
             await load()
             return true
-        } catch { error = "儲存保單失敗：\(error.localizedDescription)"; return false }
+        } catch { self.error = "儲存保單失敗：\(error.localizedDescription)"; return false }
     }
 
     @MainActor private func markPaid(_ policy: InsurancePolicy) async {
@@ -161,14 +161,14 @@ struct InsuranceView: View {
                 .update(["next_payment_date": Self.dateString(next)])
                 .eq("id", value: policy.id.uuidString).execute()
             await load()
-        } catch { error = "更新下次扣款日失敗：\(error.localizedDescription)" }
+        } catch { self.error = "更新下次扣款日失敗：\(error.localizedDescription)" }
     }
 
     @MainActor private func delete(_ policy: InsurancePolicy) async {
         do {
             try await client.from("insurance_policies").delete().eq("id", value: policy.id.uuidString).execute()
             await load()
-        } catch { error = "刪除保單失敗：\(error.localizedDescription)" }
+        } catch { self.error = "刪除保單失敗：\(error.localizedDescription)" }
     }
 
     fileprivate static func dateString(_ date: Date) -> String {

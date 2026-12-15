@@ -155,7 +155,7 @@ private struct OverviewInvestment: Decodable {
         case latestPrice = "latest_price"
         case costBasis = "cost_basis"
     }
-    var marketValue: Double { quantity * (latestPrice ?? manualPrice ?? 0) }
+    var marketValue: Double { max(0, quantity ?? 0) * (latestPrice ?? manualPrice ?? 0) }
 }
 private struct OverviewTWSEQuote: Decodable {
     let Code: String

@@ -499,7 +499,7 @@ private struct TransactionEditorView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }.foregroundStyle(AppTheme.champagne)
+                    Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回").foregroundStyle(AppTheme.champagne)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button {

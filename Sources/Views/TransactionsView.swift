@@ -324,6 +324,9 @@ struct TransactionsView: View {
                 .order("created_at", ascending: true)
                 .execute().value
             creditCards = cards
+        } catch is CancellationError {
+            // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.
+            return
         } catch {
             errorMessage = "讀取收支資料失敗：\(error.localizedDescription)"
         }

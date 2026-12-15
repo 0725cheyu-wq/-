@@ -123,17 +123,26 @@ struct InvestmentsView: View {
                                 }
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
-                                HStack(spacing: 12) {
+                                HStack(alignment: .top, spacing: 8) {
                                     VStack(alignment: .leading, spacing: 2) {
+                                        Text("持有股數").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                        Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
+                                            .font(.subheadline.weight(.semibold))
+                                            .lineLimit(1).minimumScaleFactor(0.8)
+                                    }
+                                    Spacer(minLength: 2)
+                                    VStack(alignment: .center, spacing: 2) {
+                                        Text("投入成本").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                        Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))")
+                                            .font(.subheadline.weight(.semibold))
+                                            .lineLimit(1).minimumScaleFactor(0.8)
+                                    }
+                                    Spacer(minLength: 2)
+                                    VStack(alignment: .trailing, spacing: 2) {
                                         Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
                                         Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價")
                                             .font(.subheadline.weight(.semibold))
-                                    }
-                                    Spacer()
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text("投入金額").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                        Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))")
-                                            .font(.subheadline.weight(.semibold))
+                                            .lineLimit(1).minimumScaleFactor(0.8)
                                     }
                                 }
                                 .padding(.vertical, 2)

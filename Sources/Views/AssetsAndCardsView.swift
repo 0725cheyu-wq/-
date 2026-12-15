@@ -40,6 +40,12 @@ private struct TWSEDailyQuote: Decodable {
     }
 }
 
+private struct TWSEStockSuggestion: Identifiable, Equatable {
+    let code: String
+    let name: String
+    var id: String { code }
+}
+
 private struct InvestmentPayload: Encodable {
     let user_id: UUID
     let asset_type: String
@@ -83,6 +89,7 @@ struct InvestmentsView: View {
     @State private var items: [InvestmentRecord] = []
     @State private var walletAccounts: [InvestmentWalletAccount] = []
     @State private var twseQuotes: [String: Double] = [:]
+    @State private var twseStocks: [TWSEStockSuggestion] = []
     @State private var quoteDateLabel: String?
     @State private var tradeRequest: InvestmentTradeRequest?
     @State private var showingAdd = false
@@ -173,7 +180,7 @@ struct InvestmentsView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showingAdd) {
-                InvestmentEditor { id, name, type, symbol, currency, price, quantity, costBasis in
+                InvestmentEditor(stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis in
                     if let id {
                         return await update(id: id, name: name, type: type, symbol: symbol,
                                             currency: currency, price: price, quantity: quantity, costBasis: costBasis)
@@ -184,7 +191,7 @@ struct InvestmentsView: View {
                 .preferredColorScheme(.dark)
             }
             .sheet(item: $editingItem) { item in
-                InvestmentEditor(existing: item) { id, name, type, symbol, currency, price, quantity, costBasis in
+                InvestmentEditor(existing: item, stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis in
                     guard let id else { return false }
                     return await update(id: id, name: name, type: type, symbol: symbol,
                                         currency: currency, price: price, quantity: quantity, costBasis: costBasis)
@@ -235,10 +242,17 @@ struct InvestmentsView: View {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
             let rows = try JSONDecoder().decode([TWSEDailyQuote].self, from: data)
-            let prices = Dictionary(uniqueKeysWithValues: rows.compactMap { row in
-                guard let price = row.price, price > 0 else { return nil }
-                return (row.Code.trimmingCharacters(in: .whitespacesAndNewlines), price)
-            })
+            var prices: [String: Double] = [:]
+            for row in rows {
+                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
+                if let price = row.price, price > 0, !code.isEmpty { prices[code] = price }
+            }
+            twseStocks = rows.compactMap { row in
+                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
+                let name = row.Name.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !code.isEmpty, !name.isEmpty else { return nil }
+                return TWSEStockSuggestion(code: code, name: name)
+            }.sorted { $0.code < $1.code }
             guard !prices.isEmpty else { return }
             twseQuotes = prices
             quoteDateLabel = rows.first?.displayDate
@@ -316,6 +330,7 @@ private struct InvestmentUpdatePayload: Encodable {
 
 private struct InvestmentEditor: View {
     let existing: InvestmentRecord?
+    let stocks: [TWSEStockSuggestion]
     let onSave: (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
@@ -328,9 +343,10 @@ private struct InvestmentEditor: View {
     @State private var error: String?
     @State private var saving = false
 
-    init(existing: InvestmentRecord? = nil,
+    init(existing: InvestmentRecord? = nil, stocks: [TWSEStockSuggestion] = [],
          onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool) {
         self.existing = existing
+        self.stocks = stocks
         self.onSave = onSave
         _name = State(initialValue: existing?.name ?? "")
         _type = State(initialValue: existing?.assetType ?? "tw_stock")
@@ -345,7 +361,29 @@ private struct InvestmentEditor: View {
         NavigationStack {
             Form {
                 Section("投資標的") {
-                    TextField("名稱（例如：台積電）", text: $name)
+                    TextField("名稱或代碼（例如：台積電／2330）", text: $name)
+                    TextField("股票代號（可輸入名稱或代碼）", text: $symbol)
+                    let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
+                    if type == "tw_stock", !query.isEmpty {
+                        let matches = stocks.filter {
+                            $0.code.localizedCaseInsensitiveContains(query) ||
+                            $0.name.localizedCaseInsensitiveContains(query)
+                        }.prefix(8)
+                        ForEach(Array(matches)) { stock in
+                            Button {
+                                name = stock.name
+                                symbol = stock.code
+                                currency = "TWD"
+                                type = "tw_stock"
+                            } label: {
+                                HStack {
+                                    Text(stock.name)
+                                    Spacer()
+                                    Text(stock.code).foregroundStyle(AppTheme.secondaryText)
+                                }
+                            }
+                        }
+                    }
                     Picker("類型", selection: $type) {
                         Text("台股").tag("tw_stock")
                         Text("美股").tag("us_stock")
@@ -355,7 +393,6 @@ private struct InvestmentEditor: View {
                         Text("基金").tag("fund")
                         Text("其他").tag("other")
                     }
-                    TextField("代號（選填）", text: $symbol)
                     Picker("幣別", selection: $currency) {
                         Text("TWD").tag("TWD"); Text("USD").tag("USD"); Text("HKD").tag("HKD")
                     }

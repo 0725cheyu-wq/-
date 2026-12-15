@@ -11,6 +11,7 @@ private struct InvestmentRecord: Decodable, Identifiable {
     let latestPrice: Double?
     let quantity: Double?
     let costBasis: Double?
+    let walletName: String?
     enum CodingKeys: String, CodingKey {
         case id, name, symbol
         case assetType = "asset_type"
@@ -19,6 +20,7 @@ private struct InvestmentRecord: Decodable, Identifiable {
         case latestPrice = "latest_price"
         case quantity
         case costBasis = "cost_basis"
+        case walletName = "wallet_name"
     }
     var displayPrice: Double? { latestPrice ?? manualPrice }
 }
@@ -55,6 +57,7 @@ private struct InvestmentPayload: Encodable {
     let manual_price: Double?
     let quantity: Double
     let cost_basis: Double
+    let wallet_name: String?
 }
 
 
@@ -120,6 +123,10 @@ struct InvestmentsView: View {
                                     Text(item.symbol ?? item.assetType)
                                     Spacer()
                                     Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
+                                }
+                                if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
+                                    Label("錢包：\\(wallet)", systemImage: "wallet.pass")
+                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
                                 }
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
@@ -203,18 +210,18 @@ struct InvestmentsView: View {
             .task { await load() }
             .refreshable { await load() }
             .sheet(isPresented: $showingAdd) {
-                InvestmentEditor(stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis in
+                InvestmentEditor(stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis, walletName in
                     if let id {
                         return await update(id: id, name: name, type: type, symbol: symbol,
-                                            currency: currency, price: price, quantity: quantity, costBasis: costBasis)
+                                            currency: currency, price: price, quantity: quantity, costBasis: costBasis, walletName: walletName)
                     }
                     return await add(name: name, type: type, symbol: symbol, currency: currency,
-                                     price: price, quantity: quantity, costBasis: costBasis)
+                                     price: price, quantity: quantity, costBasis: costBasis, walletName: walletName)
                 }
                 .preferredColorScheme(.dark)
             }
             .sheet(item: $editingItem) { item in
-                InvestmentEditor(existing: item, stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis in
+                InvestmentEditor(existing: item, stocks: twseStocks) { id, name, type, symbol, currency, price, quantity, costBasis, walletName in
                     guard let id else { return false }
                     return await update(id: id, name: name, type: type, symbol: symbol,
                                         currency: currency, price: price, quantity: quantity, costBasis: costBasis)
@@ -237,7 +244,7 @@ struct InvestmentsView: View {
         defer { isLoading = false }
         do {
             let rows: [InvestmentRecord] = try await client.from("investments")
-                .select("id,asset_type,symbol,name,currency_code,manual_price,latest_price,quantity,cost_basis")
+                .select("id,asset_type,symbol,name,currency_code,manual_price,latest_price,quantity,cost_basis,wallet_name")
                 .eq("is_archived", value: false)
                 .order("created_at", ascending: false).execute().value
             items = rows
@@ -293,12 +300,12 @@ struct InvestmentsView: View {
     }
 
     @MainActor private func add(name: String, type: String, symbol: String, currency: String,
-                                price: Double?, quantity: Double, costBasis: Double) async -> Bool {
+                                price: Double?, quantity: Double, costBasis: Double, walletName: String?) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
             let payload = InvestmentPayload(user_id: userID, asset_type: type,
                 symbol: symbol.isEmpty ? nil : symbol, name: name, currency_code: currency,
-                manual_price: price, quantity: quantity, cost_basis: costBasis)
+                manual_price: price, quantity: quantity, cost_basis: costBasis, wallet_name: walletName)
             try await client.from("investments").insert(payload).execute()
             await load()
             return true
@@ -306,10 +313,10 @@ struct InvestmentsView: View {
     }
 
     @MainActor private func update(id: UUID, name: String, type: String, symbol: String,
-                                   currency: String, price: Double?, quantity: Double, costBasis: Double) async -> Bool {
+                                   currency: String, price: Double?, quantity: Double, costBasis: Double, walletName: String?) async -> Bool {
         do {
             let payload = InvestmentUpdatePayload(asset_type: type, symbol: symbol.isEmpty ? nil : symbol,
-                name: name, currency_code: currency, manual_price: price, quantity: quantity, cost_basis: costBasis)
+                name: name, currency_code: currency, manual_price: price, quantity: quantity, cost_basis: costBasis, wallet_name: walletName)
             try await client.from("investments").update(payload).eq("id", value: id.uuidString).execute()
             await load()
             return true
@@ -357,6 +364,7 @@ private struct InvestmentUpdatePayload: Encodable {
     let manual_price: Double?
     let quantity: Double
     let cost_basis: Double
+    let wallet_name: String?
 }
 
 private struct InvestmentEditor: View {
@@ -371,11 +379,12 @@ private struct InvestmentEditor: View {
     @State private var price: String
     @State private var quantity: String
     @State private var costBasis: String
+    @State private var walletName: String
     @State private var error: String?
     @State private var saving = false
 
     init(existing: InvestmentRecord? = nil, stocks: [TWSEStockSuggestion] = [],
-         onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double) async -> Bool) {
+         onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double, String) async -> Bool) {
         self.existing = existing
         self.stocks = stocks
         self.onSave = onSave
@@ -386,6 +395,7 @@ private struct InvestmentEditor: View {
         _price = State(initialValue: existing?.manualPrice.map { value in String(describing: value) } ?? "")
         _quantity = State(initialValue: existing?.quantity.map { value in String(describing: value) } ?? "0")
         _costBasis = State(initialValue: existing?.costBasis.map { value in String(describing: value) } ?? "0")
+        _walletName = State(initialValue: existing?.walletName ?? "")
     }
 
     var body: some View {
@@ -396,7 +406,28 @@ private struct InvestmentEditor: View {
                         .textFieldStyle(.roundedBorder)
                         .foregroundStyle(.white)
                         .listRowBackground(AppTheme.background.opacity(0.9))
-                    TextField("股票代號（可輸入名稱或代碼）", text: $symbol)
+                    if type == "crypto" {
+                        Picker("幣種", selection: $symbol) {
+                            Text("Bitcoin（BTC）").tag("BTC")
+                            Text("Ethereum（ETH）").tag("ETH")
+                            Text("Solana（SOL）").tag("SOL")
+                            Text("BNB").tag("BNB")
+                            Text("XRP").tag("XRP")
+                            Text("USDT").tag("USDT")
+                            Text("USDC").tag("USDC")
+                            Text("其他／自訂").tag("CUSTOM")
+                        }
+                        .pickerStyle(.menu).tint(AppTheme.champagne)
+                        if symbol == "CUSTOM" || !["BTC","ETH","SOL","BNB","XRP","USDT","USDC"].contains(symbol) {
+                            TextField("自訂幣種代號（例如 ADA）", text: $symbol)
+                                .textInputAutocapitalization(.characters)
+                        }
+                        TextField("幣種名稱", text: $name)
+                    } else {
+                        TextField("名稱或代碼（例如：台積電／2330）", text: $name)
+                            .textFieldStyle(.roundedBorder).foregroundStyle(.white)
+                            .listRowBackground(AppTheme.background.opacity(0.9))
+                        TextField("股票代號（可輸入名稱或代碼）", text: $symbol)
                         .textFieldStyle(.roundedBorder)
                         .foregroundStyle(.white)
                         .listRowBackground(AppTheme.background.opacity(0.9))
@@ -421,6 +452,7 @@ private struct InvestmentEditor: View {
                             }
                         }
                     }
+                    }
                     Picker("類型", selection: $type) {
                         Text("台股").tag("tw_stock")
                         Text("美股").tag("us_stock")
@@ -444,6 +476,11 @@ private struct InvestmentEditor: View {
                         .textFieldStyle(.roundedBorder)
                         .foregroundStyle(.white)
                         .listRowBackground(AppTheme.background.opacity(0.9))
+                }
+                if type == "crypto" {
+                    Section("存放錢包") {
+                        TextField("錢包／交易所名稱（例如 Binance、MAX、冷錢包）", text: $walletName)
+                    }
                 }
                 Section {
                     Text("此區固定顯示，可隨時調整持有股數與投入成本；不會改動錢包餘額。")

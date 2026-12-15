@@ -78,6 +78,16 @@ struct MoreView: View {
                     Label("錢包管理", systemImage: "wallet.bifold")
                 }
                 NavigationLink {
+                    InsuranceView()
+                } label: {
+                    Label("保險管理", systemImage: "shield")
+                }
+                NavigationLink {
+                    NotificationsView()
+                } label: {
+                    Label("通知中心", systemImage: "envelope")
+                }
+                NavigationLink {
                     ReportsView()
                 } label: {
                     Label("年／月報表與 PDF 備份", systemImage: "chart.bar.doc.horizontal")

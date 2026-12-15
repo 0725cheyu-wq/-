@@ -124,12 +124,12 @@ struct InvestmentsView: View {
                                     Spacer()
                                     Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
                                 }
-                                if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
-                                    Label("錢包：\\(wallet)", systemImage: "wallet.pass")
-                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                }
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
+                                if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
+                                    Text("錢包：\\(wallet)")
+                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                }
                                 HStack(alignment: .top, spacing: 8) {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("持有股數").font(.caption2).foregroundStyle(AppTheme.secondaryText)

@@ -457,7 +457,7 @@ private struct InvestmentEditor: View {
             .navigationTitle(existing == nil ? "新增投資標的" : "編輯投資標的")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }.disabled(saving)
                 }
@@ -548,7 +548,7 @@ private struct InvestmentTradeEditor: View {
             .navigationTitle(request.tradeType == "buy" ? "股票買入" : "股票賣出")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "處理中…" : "確認") { Task { await submit() } }
                         .disabled(saving || matchingAccounts.isEmpty || accountID == nil)
@@ -902,7 +902,7 @@ private struct CreditCardEditor: View {
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle(card == nil ? "新增信用卡" : "編輯信用卡").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }.disabled(saving)
                 }
@@ -954,7 +954,7 @@ private struct CardPurchaseEditor: View {
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle("新增信用卡消費").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }.disabled(saving)
                 }
@@ -1014,7 +1014,7 @@ private struct CardPaymentEditor: View {
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle("信用卡繳款").navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button { dismiss() } label: { Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium)) }.accessibilityLabel("返回") }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(saving ? "儲存中…" : "儲存") { Task { await submit() } }
                         .disabled(saving || twdAccounts.isEmpty || accountID == nil)

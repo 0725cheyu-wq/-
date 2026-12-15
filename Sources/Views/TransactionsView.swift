@@ -102,6 +102,20 @@ struct TransactionsView: View {
                                         editingTransaction = transaction
                                         showingEditor = true
                                     }
+                                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                                        Button(role: .destructive) {
+                                            deletingTransaction = transaction
+                                        } label: {
+                                            Label("刪除", systemImage: "trash")
+                                        }
+                                        Button {
+                                            editingTransaction = transaction
+                                            showingEditor = true
+                                        } label: {
+                                            Label("編輯", systemImage: "pencil")
+                                        }
+                                        .tint(AppTheme.champagne)
+                                    }
                                     .contextMenu {
                                         Button {
                                             editingTransaction = transaction

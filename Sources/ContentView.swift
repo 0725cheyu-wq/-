@@ -78,6 +78,11 @@ struct MoreView: View {
                     Label("錢包管理", systemImage: "wallet.bifold")
                 }
                 NavigationLink {
+                    ReportsView()
+                } label: {
+                    Label("年／月報表與 PDF 備份", systemImage: "chart.bar.doc.horizontal")
+                }
+                NavigationLink {
                     SettingsView(onSignOut: onSignOut)
                 } label: {
                     Label("主頁顯示設定與帳號", systemImage: "slider.horizontal.3")

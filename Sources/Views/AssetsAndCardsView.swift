@@ -384,7 +384,7 @@ private struct InvestmentEditor: View {
     @State private var saving = false
 
     init(existing: InvestmentRecord? = nil, stocks: [TWSEStockSuggestion] = [],
-         onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double, String) async -> Bool) {
+         onSave: @escaping (UUID?, String, String, String, String, Double?, Double, Double, String?) async -> Bool) {
         self.existing = existing
         self.stocks = stocks
         self.onSave = onSave
@@ -402,10 +402,6 @@ private struct InvestmentEditor: View {
         NavigationStack {
             Form {
                 Section("投資標的") {
-                    TextField("名稱或代碼（例如：台積電／2330）", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .foregroundStyle(.white)
-                        .listRowBackground(AppTheme.background.opacity(0.9))
                     if type == "crypto" {
                         Picker("幣種", selection: $symbol) {
                             Text("Bitcoin（BTC）").tag("BTC")

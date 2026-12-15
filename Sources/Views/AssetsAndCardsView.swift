@@ -101,92 +101,78 @@ struct InvestmentsView: View {
     @State private var isLoading = true
     private let client = SupabaseConfig.client
 
+    private var stockItems: [InvestmentRecord] { items.filter { $0.assetType != "crypto" } }
+    private var cryptoItems: [InvestmentRecord] { items.filter { $0.assetType == "crypto" } }
+
+    @ViewBuilder private func investmentRow(_ item: InvestmentRecord) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(item.name).font(.headline)
+                Spacer()
+                Text((quotePrice(for: item) ?? item.displayPrice).map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格").foregroundStyle(AppTheme.champagne)
+            }
+            HStack {
+                Text(item.symbol ?? item.assetType)
+                Spacer()
+                Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
+            }.font(.caption).foregroundStyle(AppTheme.secondaryText)
+            if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
+                Text("錢包：\\(wallet)").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+            }
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.assetType == "crypto" ? "持有數量" : "持有股數").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8)))).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 2)
+                VStack(alignment: .center, spacing: 2) {
+                    Text("投入成本").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    Text("\\(item.currencyCode) \\((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 2)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                    Text(holdingMarketValue(for: item).map { "\\(item.currencyCode) \\($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價").font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                }
+            }.padding(.vertical, 2)
+            HStack(spacing: 10) {
+                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: { Label("買入", systemImage: "plus.circle") }.buttonStyle(.bordered).tint(AppTheme.profit)
+                Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "sell") } label: { Label("賣出", systemImage: "minus.circle") }.buttonStyle(.bordered).tint(AppTheme.loss)
+            }.font(.caption)
+        }
+        .padding(.vertical, 4).contentShape(Rectangle())
+        .onTapGesture { editingItem = item }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button(role: .destructive) { Task { await delete(item) } } label: { Label("刪除", systemImage: "trash") }
+            Button { editingItem = item } label: { Label("編輯", systemImage: "pencil") }.tint(AppTheme.champagne)
+        }
+        .contextMenu {
+            Button("編輯", systemImage: "pencil") { editingItem = item }
+            Button("刪除", systemImage: "trash", role: .destructive) { Task { await delete(item) } }
+        }
+    }
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    if isLoading {
-                        ProgressView("載入投資資料…")
-                    } else if items.isEmpty {
-                        ContentUnavailableView("尚無投資資料", systemImage: "chart.line.uptrend.xyaxis",
-                                               description: Text("點選右上角＋，新增股票、ETF、基金或加密貨幣。"))
-                    } else {
-                        ForEach(items) { item in
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(item.name).font(.headline)
-                                    Spacer()
-                                    Text((quotePrice(for: item) ?? item.displayPrice).map { $0.formatted(.number.precision(.fractionLength(2))) } ?? "未設定價格")
-                                        .foregroundStyle(AppTheme.champagne)
-                                }
-                                HStack {
-                                    Text(item.symbol ?? item.assetType)
-                                    Spacer()
-                                    Text(item.currencyCode).foregroundStyle(AppTheme.secondaryText)
-                                }
-                                .font(.caption)
-                                .foregroundStyle(AppTheme.secondaryText)
-                                if item.assetType == "crypto", let wallet = item.walletName, !wallet.isEmpty {
-                                    Text("錢包：\(wallet)")
-                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                }
-                                HStack(alignment: .top, spacing: 8) {
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("持有股數").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                        Text((item.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1).minimumScaleFactor(0.8)
-                                    }
-                                    Spacer(minLength: 2)
-                                    VStack(alignment: .center, spacing: 2) {
-                                        Text("投入成本").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                        Text("\(item.currencyCode) \((item.costBasis ?? 0).formatted(.number.precision(.fractionLength(2))))")
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1).minimumScaleFactor(0.8)
-                                    }
-                                    Spacer(minLength: 2)
-                                    VStack(alignment: .trailing, spacing: 2) {
-                                        Text("目前市值").font(.caption2).foregroundStyle(AppTheme.secondaryText)
-                                        Text(holdingMarketValue(for: item).map { "\(item.currencyCode) \($0.formatted(.number.precision(.fractionLength(2))))" } ?? "尚無報價")
-                                            .font(.subheadline.weight(.semibold))
-                                            .lineLimit(1).minimumScaleFactor(0.8)
-                                    }
-                                }
-                                .padding(.vertical, 2)
-                                HStack(spacing: 10) {
-                                    Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: {
-                                        Label("買入", systemImage: "plus.circle")
-                                    }.buttonStyle(.bordered).tint(AppTheme.profit)
-                                    Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "sell") } label: {
-                                        Label("賣出", systemImage: "minus.circle")
-                                    }.buttonStyle(.bordered).tint(AppTheme.loss)
-                                }.font(.caption)
-                            }
-                            .padding(.vertical, 4)
-                            .contentShape(Rectangle())
-                            .onTapGesture { editingItem = item }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                                Button(role: .destructive) {
-                                    Task { await delete(item) }
-                                } label: {
-                                    Label("刪除", systemImage: "trash")
-                                }
-                                Button {
-                                    editingItem = item
-                                } label: {
-                                    Label("編輯", systemImage: "pencil")
-                                }
-                                .tint(AppTheme.champagne)
-                            }
-                            .contextMenu {
-                                Button("編輯", systemImage: "pencil") { editingItem = item }
-                                Button("刪除", systemImage: "trash", role: .destructive) {
-                                    Task { await delete(item) }
-                                }
-                            }
+                if isLoading {
+                    Section { ProgressView("載入投資資料…") }
+                } else {
+                    Section {
+                        if stockItems.isEmpty {
+                            ContentUnavailableView("尚無股票／ETF／基金", systemImage: "chart.line.uptrend.xyaxis", description: Text("點選右上角＋新增股票、ETF 或基金。"))
+                        } else {
+                            ForEach(stockItems) { item in investmentRow(item) }
                         }
-                    }
-                } header: { Text("我的投資標的") }
+                    } header: { Text("股票／ETF／基金") }
+                    Section {
+                        if cryptoItems.isEmpty {
+                            ContentUnavailableView("尚無加密貨幣", systemImage: "bitcoinsign.circle", description: Text("點選右上角＋，選擇「加密貨幣」新增幣種、數量與存放錢包。"))
+                        } else {
+                            ForEach(cryptoItems) { item in investmentRow(item) }
+                        }
+                    } header: { Text("加密貨幣") }
+                }
                 Section {
                     Text(quoteDateLabel.map { "台股上市免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
                          ?? "台股上市免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")

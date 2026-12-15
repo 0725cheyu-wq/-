@@ -126,28 +126,40 @@ private struct AuthenticationView: View {
 
 struct SettingsView: View {
     let onSignOut: () -> Void
+    @AppStorage("overview.showCash") private var showCash = true
+    @AppStorage("overview.showInvestments") private var showInvestments = true
+    @AppStorage("overview.showCrypto") private var showCrypto = true
+    @AppStorage("overview.showInsurance") private var showInsurance = true
+    @AppStorage("overview.showOtherAssets") private var showOtherAssets = true
+    @AppStorage("overview.showCreditCardDebt") private var showCreditCardDebt = true
 
     var body: some View {
         NavigationStack {
-            VStack(spacing: 18) {
-                Image(systemName: "person.crop.circle")
-                    .font(.system(size: 44))
-                    .foregroundStyle(AppTheme.champagne)
-                Text("帳號設定")
-                    .font(.title2.weight(.semibold))
-                    .foregroundStyle(.white)
-                Button(role: .destructive, action: onSignOut) {
-                    Label("登出帳號", systemImage: "rectangle.portrait.and.arrow.right")
-                        .frame(maxWidth: .infinity)
-                        .padding(14)
+            Form {
+                Section {
+                    Toggle("現金", isOn: $showCash)
+                    Toggle("股票及 ETF", isOn: $showInvestments)
+                    Toggle("加密貨幣", isOn: $showCrypto)
+                    Toggle("保險", isOn: $showInsurance)
+                    Toggle("其他資產", isOn: $showOtherAssets)
+                    Toggle("信用卡負債", isOn: $showCreditCardDebt)
+                } header: {
+                    Text("主頁顯示項目")
+                } footer: {
+                    Text("開啟的項目會顯示在總覽主頁下方；關閉後只會隱藏，不會刪除任何資料。")
                 }
-                .buttonStyle(.bordered)
-                .tint(AppTheme.loss)
-                .padding(.horizontal)
+
+                Section("帳號") {
+                    Button(role: .destructive, action: onSignOut) {
+                        Label("登出帳號", systemImage: "rectangle.portrait.and.arrow.right")
+                    }
+                }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(AppTheme.background.ignoresSafeArea())
-            .navigationTitle("設定")
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .foregroundStyle(.white)
+            .tint(AppTheme.champagne)
+            .navigationTitle("更多")
         }
     }
 }

@@ -34,8 +34,38 @@ private struct InvestmentPayload: Encodable {
     let cost_basis: Double
 }
 
+
+private struct InvestmentWalletAccount: Decodable, Identifiable {
+    let id: UUID
+    let name: String
+    let balance: Double
+    let currencyCode: String
+    enum CodingKeys: String, CodingKey {
+        case id, name, balance
+        case currencyCode = "currency_code"
+    }
+}
+private struct InvestmentTradeRequest: Identifiable {
+    let id = UUID()
+    let investment: InvestmentRecord
+    let tradeType: String
+}
+private struct RecordInvestmentTradeParams: Encodable {
+    let p_investment_id: UUID
+    let p_wallet_account_id: UUID
+    let p_trade_type: String
+    let p_traded_on: String
+    let p_quantity: Double
+    let p_unit_price: Double
+    let p_fees: Double
+    let p_tax: Double
+    let p_note: String?
+}
+
 struct InvestmentsView: View {
     @State private var items: [InvestmentRecord] = []
+    @State private var walletAccounts: [InvestmentWalletAccount] = []
+    @State private var tradeRequest: InvestmentTradeRequest?
     @State private var showingAdd = false
     @State private var editingItem: InvestmentRecord?
     @State private var errorMessage: String?
@@ -67,6 +97,14 @@ struct InvestmentsView: View {
                                 }
                                 .font(.caption)
                                 .foregroundStyle(AppTheme.secondaryText)
+                                HStack(spacing: 10) {
+                                    Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "buy") } label: {
+                                        Label("買入", systemImage: "plus.circle")
+                                    }.buttonStyle(.bordered).tint(AppTheme.profit)
+                                    Button { tradeRequest = InvestmentTradeRequest(investment: item, tradeType: "sell") } label: {
+                                        Label("賣出", systemImage: "minus.circle")
+                                    }.buttonStyle(.bordered).tint(AppTheme.loss)
+                                }.font(.caption)
                             }
                             .padding(.vertical, 4)
                             .contentShape(Rectangle())
@@ -130,6 +168,11 @@ struct InvestmentsView: View {
                 }
                 .preferredColorScheme(.dark)
             }
+            .sheet(item: $tradeRequest) { request in
+                InvestmentTradeEditor(request: request, accounts: walletAccounts) { accountID, date, quantity, price, fees, tax, note in
+                    await recordTrade(request: request, accountID: accountID, date: date, quantity: quantity, price: price, fees: fees, tax: tax, note: note)
+                }.preferredColorScheme(.dark)
+            }
             .alert("投資資料", isPresented: Binding(get: { errorMessage != nil }, set: { if !$0 { errorMessage = nil } })) {
                 Button("知道了", role: .cancel) { errorMessage = nil }
             } message: { Text(errorMessage ?? "") }
@@ -145,6 +188,10 @@ struct InvestmentsView: View {
                 .eq("is_archived", value: false)
                 .order("created_at", ascending: false).execute().value
             items = rows
+            let accounts: [InvestmentWalletAccount] = try await client.from("wallet_accounts")
+                .select("id,name,balance,currency_code").eq("is_active", value: true)
+                .order("created_at", ascending: true).execute().value
+            walletAccounts = accounts
         } catch { errorMessage = "讀取投資資料失敗：\(error.localizedDescription)" }
     }
 
@@ -171,6 +218,28 @@ struct InvestmentsView: View {
             return true
         } catch {
             errorMessage = "修改投資資料失敗：\\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @MainActor private func recordTrade(request: InvestmentTradeRequest, accountID: UUID, date: Date,
+                                         quantity: Double, price: Double, fees: Double, tax: Double, note: String) async -> Bool {
+        do {
+            let formatter = DateFormatter()
+            formatter.calendar = Calendar(identifier: .gregorian)
+            formatter.locale = Locale(identifier: "en_US_POSIX")
+            formatter.dateFormat = "yyyy-MM-dd"
+            let params = RecordInvestmentTradeParams(
+                p_investment_id: request.investment.id, p_wallet_account_id: accountID,
+                p_trade_type: request.tradeType, p_traded_on: formatter.string(from: date),
+                p_quantity: quantity, p_unit_price: price, p_fees: fees, p_tax: tax,
+                p_note: note.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : note
+            )
+            try await client.rpc("record_investment_trade", params: params).execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "股票買賣失敗：\(error.localizedDescription)"
             return false
         }
     }
@@ -274,6 +343,95 @@ private struct InvestmentEditor: View {
         let ok = await onSave(existing?.id, cleanName, type,
             symbol.trimmingCharacters(in: .whitespacesAndNewlines), currency,
             priceValue, quantityValue, costValue)
+        saving = false
+        if ok { dismiss() }
+    }
+}
+
+private struct InvestmentTradeEditor: View {
+    let request: InvestmentTradeRequest
+    let accounts: [InvestmentWalletAccount]
+    let onSave: (UUID, Date, Double, Double, Double, Double, String) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var accountID: UUID?
+    @State private var date = Date()
+    @State private var quantity = ""
+    @State private var price = ""
+    @State private var fees = "0"
+    @State private var tax = "0"
+    @State private var note = ""
+    @State private var saving = false
+    @State private var error: String?
+
+    private var matchingAccounts: [InvestmentWalletAccount] {
+        accounts.filter { $0.currencyCode == request.investment.currencyCode }
+    }
+    init(request: InvestmentTradeRequest, accounts: [InvestmentWalletAccount],
+         onSave: @escaping (UUID, Date, Double, Double, Double, Double, String) async -> Bool) {
+        self.request = request
+        self.accounts = accounts
+        self.onSave = onSave
+        _accountID = State(initialValue: accounts.first(where: { $0.currencyCode == request.investment.currencyCode })?.id)
+    }
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section(request.tradeType == "buy" ? "買入股票" : "賣出股票") {
+                    LabeledContent("投資標的", value: request.investment.name)
+                    LabeledContent("幣別", value: request.investment.currencyCode)
+                    if request.tradeType == "sell" {
+                        LabeledContent("目前持有股數", value: (request.investment.quantity ?? 0).formatted(.number.precision(.fractionLength(0...8))))
+                    }
+                }
+                Section(request.tradeType == "buy" ? "扣款帳戶" : "收款帳戶") {
+                    if matchingAccounts.isEmpty {
+                        Text("沒有相同幣別的錢包帳戶。請先到「錢包」新增 \(request.investment.currencyCode) 帳戶。")
+                            .foregroundStyle(AppTheme.loss)
+                    } else {
+                        Picker("選擇帳戶", selection: $accountID) {
+                            ForEach(matchingAccounts) { account in
+                                Text("\(account.name)（\(account.currencyCode) \(account.balance.formatted(.number.precision(.fractionLength(0...2))))）")
+                                    .tag(Optional(account.id))
+                            }
+                        }
+                    }
+                }
+                Section("成交資料") {
+                    TextField("股數", text: $quantity).keyboardType(.decimalPad)
+                    TextField("每股成交價", text: $price).keyboardType(.decimalPad)
+                    TextField("手續費", text: $fees).keyboardType(.decimalPad)
+                    TextField("交易稅", text: $tax).keyboardType(.decimalPad)
+                    DatePicker("交易日期", selection: $date, displayedComponents: .date)
+                    TextField("備註（選填）", text: $note, axis: .vertical).lineLimit(2...4)
+                }
+                if let error { Section { Text(error).foregroundStyle(AppTheme.loss) } }
+            }
+            .scrollContentBackground(.hidden).background(AppTheme.background)
+            .navigationTitle(request.tradeType == "buy" ? "股票買入" : "股票賣出")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("取消") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "處理中…" : "確認") { Task { await submit() } }
+                        .disabled(saving || matchingAccounts.isEmpty || accountID == nil)
+                }
+            }
+        }.tint(AppTheme.champagne)
+    }
+    private func submit() async {
+        func number(_ value: String) -> Double? { Double(value.replacingOccurrences(of: ",", with: "")) }
+        guard let q = number(quantity), q > 0, let p = number(price), p >= 0,
+              let f = number(fees), f >= 0, let t = number(tax), t >= 0 else {
+            error = "請確認股數、成交價、手續費及交易稅皆為有效數字。"
+            return
+        }
+        if request.tradeType == "sell" && q > (request.investment.quantity ?? 0) {
+            error = "賣出股數不可超過目前持有股數。"
+            return
+        }
+        guard let accountID else { error = "請選擇錢包帳戶。"; return }
+        saving = true
+        let ok = await onSave(accountID, date, q, p, f, t, note)
         saving = false
         if ok { dismiss() }
     }

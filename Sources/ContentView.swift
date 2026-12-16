@@ -157,13 +157,6 @@ private struct OverviewInvestment: Decodable {
     }
     var marketValue: Double { max(0, quantity ?? 0) * (latestPrice ?? manualPrice ?? 0) }
 }
-private struct OverviewTWSEQuote: Decodable {
-    let Code: String
-    let ClosingPrice: String
-    var price: Double? {
-        Double(ClosingPrice.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-}
 
 private struct AssetValueHistoryPoint: Decodable, Identifiable {
     let id: UUID
@@ -452,23 +445,8 @@ private struct OverviewView: View {
 
     @MainActor
     private func loadTWSEQuotes() async {
-        guard let url = URL(string: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") else { return }
-        do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 15
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
-            let rows = try JSONDecoder().decode([OverviewTWSEQuote].self, from: data)
-            var prices: [String: Double] = [:]
-            for row in rows {
-                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let price = row.price, price > 0, !code.isEmpty { prices[code] = price }
-            }
-            if !prices.isEmpty { twseQuotes = prices }
-        } catch {
-            // Keep saved latest/manual prices if the public quote feed is unavailable.
-        }
+        let prices = await TaiwanStockService.fetchQuotes()
+        if !prices.isEmpty { twseQuotes = prices }
     }
 
     private func refreshAssetHistory(userID: UUID, investments: [OverviewInvestment]) async {

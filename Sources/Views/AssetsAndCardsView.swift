@@ -191,11 +191,11 @@ struct InvestmentsView: View {
                     } header: { Text("加密貨幣") }
                 }
                 Section {
-                    Text(quoteDateLabel.map { "台股上市免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
-                         ?? "台股上市免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
+                    Text(quoteDateLabel.map { "台股上市／上櫃免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
+                         ?? "台股上市／上櫃免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.secondaryText)
-                    Text("資料來源：臺灣證券交易所上市行情 OpenAPI。上櫃、興櫃及海外市場目前可手動輸入價格。")
+                    Text("資料來源：TWSE 上市行情及 TPEx 上櫃行情／上櫃與興櫃公司基本資料 OpenAPI。興櫃行情未接入自動報價時沿用手動價格。")
                         .font(.caption2)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
@@ -295,7 +295,7 @@ struct InvestmentsView: View {
         if !stocks.isEmpty { twseStocks = stocks }
         if !prices.isEmpty {
             twseQuotes = prices
-            quoteDateLabel = Date.now.formatted(.dateTime.year().month().day())
+            quoteDateLabel = nil
         }
     }
 

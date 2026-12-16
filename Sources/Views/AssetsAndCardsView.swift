@@ -375,6 +375,7 @@ struct InvestmentsView: View {
 
 private struct InvestmentUpdatePayload: Encodable {
     let asset_type: String
+    let market: String?
     let symbol: String?
     let name: String
     let currency_code: String

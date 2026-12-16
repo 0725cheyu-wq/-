@@ -23,7 +23,8 @@ enum TaiwanStockService {
         async let listed = fetch(url: "\(twse)/exchangeReport/STOCK_DAY_ALL", type: "tw_stock")
         async let otc = fetch(url: "\(tpex)/mopsfin_t187ap03_O", type: "tw_otc")
         async let emerging = fetch(url: "\(tpex)/mopsfin_t187ap03_R", type: "tw_emerging")
-        let all = await listed + otc + emerging
+        let (listedRows, otcRows, emergingRows) = await (listed, otc, emerging)
+        let all = listedRows + otcRows + emergingRows
         var unique: [String: TaiwanStock] = [:]
         for stock in all where !stock.code.isEmpty && !stock.name.isEmpty {
             unique[stock.id] = stock
@@ -37,7 +38,8 @@ enum TaiwanStockService {
     static func fetchQuotes() async -> [String: Double] {
         async let listed = fetchQuoteRows(url: "\(twse)/exchangeReport/STOCK_DAY_ALL")
         async let otc = fetchQuoteRows(url: "\(tpex)/tpex_mainboard_daily_close_quotes")
-        let groups = await [listed, otc]
+        let (listedRows, otcRows) = await (listed, otc)
+        let groups = [listedRows, otcRows]
         return groups.reduce(into: [:]) { result, rows in
             for (code, price) in rows { result[code] = price }
         }

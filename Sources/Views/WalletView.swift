@@ -6,9 +6,11 @@ private struct WalletAccount: Decodable, Identifiable {
     let name: String
     let balance: Double
     let currencyCode: String
-    enum CodingKeys: String, CodingKey {
+    let sortOrder: Int
+    enum CodingKeys:: String, CodingKey {
         case id, name, balance
         case currencyCode = "currency_code"
+        case sortOrder = "sort_order"
     }
 }
 
@@ -17,6 +19,7 @@ private struct WalletAccountPayload: Encodable {
     let name: String
     let balance: Double
     let currency_code: String
+    let sort_order: Int
 }
 
 struct WalletView: View {
@@ -91,10 +94,11 @@ struct WalletView: View {
                                 }.tint(.orange)
                             }
                         }
+                        .onMove(perform: moveAccounts)
                     }
                 }
                 Section {
-                    Text("點選帳戶即可修改名稱或目前餘額。股票買賣時也能選擇這裡的帳戶扣款或入帳。")
+                    Text("點選帳戶即可修改名稱或目前餘額。進入編輯模式可拖曳左側把手調整銀行／帳戶順序。股票買賣時也能選擇這裡的帳戶扣款或入帳。")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
@@ -103,6 +107,7 @@ struct WalletView: View {
             .background(AppTheme.background)
             .navigationTitle(foreignOnly ? "外幣設定" : "錢包／現金")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
                         editingAccount = nil
@@ -139,8 +144,9 @@ struct WalletView: View {
         defer { isLoading = false }
         do {
             let rows: [WalletAccount] = try await client.from("wallet_accounts")
-                .select("id,name,balance,currency_code")
+                .select("id,name,balance,currency_code,sort_order")
                 .eq("is_active", value: true)
+                .order("sort_order", ascending: true)
                 .order("created_at", ascending: true)
                 .execute().value
             accounts = foreignOnly ? rows.filter { $0.currencyCode != "TWD" } : rows
@@ -159,15 +165,18 @@ struct WalletView: View {
                     let name: String
                     let balance: Double
                     let currency_code: String
+                    let sort_order: Int
                 }
+                let order = accounts.first(where: { $0.id == id })?.sortOrder ?? ((accounts.map { $0.sortOrder }.max() ?? -1) + 1)
                 try await client.from("wallet_accounts")
-                    .update(UpdatePayload(name: name, balance: balance, currency_code: currency))
+                    .update(UpdatePayload(name: name, balance: balance, currency_code: currency, sort_order: order))
                     .eq("id", value: id.uuidString)
                     .execute()
             } else {
                 let userID = try await client.auth.session.user.id
+                let nextOrder = (accounts.map { $0.sortOrder }.max() ?? -1) + 1
                 let payload = WalletAccountPayload(user_id: userID, name: name,
-                    balance: balance, currency_code: currency)
+                    balance: balance, currency_code: currency, sort_order: nextOrder)
                 try await client.from("wallet_accounts").insert(payload).execute()
             }
             await load()
@@ -175,6 +184,28 @@ struct WalletView: View {
         } catch {
             errorMessage = "儲存帳戶失敗：\(error.localizedDescription)"
             return false
+        }
+    }
+
+
+    private func moveAccounts(from source: IndexSet, to destination: Int) {
+        accounts.move(fromOffsets: source, toOffset: destination)
+        Task { await persistAccountOrder() }
+    }
+
+    @MainActor private func persistAccountOrder() async {
+        do {
+            for (index, account) in accounts.enumerated() {
+                struct OrderPayload: Encodable { let sort_order: Int }
+                try await client.from("wallet_accounts")
+                    .update(OrderPayload(sort_order: index))
+                    .eq("id", value: account.id.uuidString)
+                    .execute()
+            }
+            await load()
+        } catch {
+            errorMessage = "儲存帳戶順序失敗"
+            await load()
         }
     }
 

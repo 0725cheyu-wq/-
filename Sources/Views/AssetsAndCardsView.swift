@@ -855,6 +855,7 @@ struct CreditCardsView: View {
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle("信用卡管理")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { activeSheet = .edit(nil) } label: {
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(AppTheme.champagne)

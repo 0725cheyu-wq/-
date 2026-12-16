@@ -50,7 +50,7 @@ struct ContentView: View {
 
     var body: some View {
         TabView(selection: $selectedTab) {
-            OverviewView(onNavigate: navigateTo).tabItem { Label("總覽", systemImage: "square.grid.2x2") }.tag("overview")
+            OverviewView(onNavigate: navigateTo, isActive: selectedTab == "overview").tabItem { Label("總覽", systemImage: "square.grid.2x2") }.tag("overview")
             ForEach(tabFeatures) { feature in
                 switch feature {
                 case .transactions: TransactionsView().tabItem { Label(feature.title, systemImage: feature.symbol) }.tag(feature.rawValue)
@@ -190,6 +190,7 @@ private struct OverviewCardAmount: Decodable {
 
 private struct OverviewView: View {
     let onNavigate: (NavigationFeature) -> Void
+    let isActive: Bool
     @State private var rows: [OverviewTransaction] = []
     @State private var walletAccounts: [OverviewWalletAccount] = []
     @State private var investments: [OverviewInvestment] = []
@@ -366,6 +367,13 @@ private struct OverviewView: View {
             .task {
                 await loadMonth()
                 await ReminderScheduler.refresh(client: client)
+            }
+            .onChange(of: isActive) { _, active in
+                guard active else { return }
+                Task {
+                    await loadMonth()
+                    await ReminderScheduler.refresh(client: client)
+                }
             }
             .alert("總覽資料", isPresented: Binding(
                 get: { errorMessage != nil },

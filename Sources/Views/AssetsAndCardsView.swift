@@ -25,28 +25,7 @@ private struct InvestmentRecord: Decodable, Identifiable {
     var displayPrice: Double? { latestPrice ?? manualPrice }
 }
 
-private struct TWSEDailyQuote: Decodable {
-    let Code: String
-    let Name: String
-    let Date: String
-    let ClosingPrice: String
-    var price: Double? {
-        Double(ClosingPrice.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    var displayDate: String {
-        guard Date.count == 7, let rocYear = Int(Date.prefix(3)) else { return Date }
-        let year = rocYear + 1911
-        let month = Date.dropFirst(3).prefix(2)
-        let day = Date.suffix(2)
-        return "\(year)-\(month)-\(day)"
-    }
-}
-
-private struct TWSEStockSuggestion: Identifiable, Equatable {
-    let code: String
-    let name: String
-    var id: String { code }
-}
+private typealias TWSEStockSuggestion = TaiwanStock
 
 private struct InvestmentPayload: Encodable {
     let user_id: UUID
@@ -310,30 +289,13 @@ struct InvestmentsView: View {
     }
 
     @MainActor private func loadTWSEResults() async {
-        guard let url = URL(string: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") else { return }
-        do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
-            let rows = try JSONDecoder().decode([TWSEDailyQuote].self, from: data)
-            var prices: [String: Double] = [:]
-            for row in rows {
-                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let price = row.price, price > 0, !code.isEmpty { prices[code] = price }
-            }
-            twseStocks = rows.compactMap { row in
-                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
-                let name = row.Name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !code.isEmpty, !name.isEmpty else { return nil }
-                return TWSEStockSuggestion(code: code, name: name)
-            }.sorted { $0.code < $1.code }
-            guard !prices.isEmpty else { return }
+        async let catalog = TaiwanStockService.fetchCatalog()
+        async let quotes = TaiwanStockService.fetchQuotes()
+        let (stocks, prices) = await (catalog, quotes)
+        if !stocks.isEmpty { twseStocks = stocks }
+        if !prices.isEmpty {
             twseQuotes = prices
-            quoteDateLabel = rows.first?.displayDate
-        } catch {
-            // Keep the last manually entered or previously saved price if the public feed is unavailable.
+            quoteDateLabel = Date.now.formatted(.dateTime.year().month().day())
         }
     }
 
@@ -481,7 +443,7 @@ private struct InvestmentEditor: View {
                             editorField("名稱", placeholder: "例如 台積電", text: $name)
                             editorField("股票代號", placeholder: "例如 2330", text: $symbol)
                             let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
-                            if type == "tw_stock", !query.isEmpty {
+                            if ["tw_stock", "tw_otc", "tw_emerging"].contains(type), !query.isEmpty {
                                 let matches = stocks.filter {
                                     $0.code.localizedCaseInsensitiveContains(query) ||
                                     $0.name.localizedCaseInsensitiveContains(query)
@@ -493,10 +455,13 @@ private struct InvestmentEditor: View {
                                                 name = stock.name
                                                 symbol = stock.code
                                                 currency = "TWD"
-                                                type = "tw_stock"
+                                                type = stock.assetType
                                             } label: {
                                                 HStack {
-                                                    Text(stock.name).foregroundStyle(.primary)
+                                                    VStack(alignment: .leading, spacing: 2) {
+                                                        Text(stock.name).foregroundStyle(.primary)
+                                                        Text(stock.marketName).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                                    }
                                                     Spacer()
                                                     Text(stock.code).foregroundStyle(AppTheme.secondaryText)
                                                 }.padding(.vertical, 8)

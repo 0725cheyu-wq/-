@@ -25,28 +25,7 @@ private struct InvestmentRecord: Decodable, Identifiable {
     var displayPrice: Double? { latestPrice ?? manualPrice }
 }
 
-private struct TWSEDailyQuote: Decodable {
-    let Code: String
-    let Name: String
-    let Date: String
-    let ClosingPrice: String
-    var price: Double? {
-        Double(ClosingPrice.replacingOccurrences(of: ",", with: "").trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-    var displayDate: String {
-        guard Date.count == 7, let rocYear = Int(Date.prefix(3)) else { return Date }
-        let year = rocYear + 1911
-        let month = Date.dropFirst(3).prefix(2)
-        let day = Date.suffix(2)
-        return "\(year)-\(month)-\(day)"
-    }
-}
-
-private struct TWSEStockSuggestion: Identifiable, Equatable {
-    let code: String
-    let name: String
-    var id: String { code }
-}
+private typealias TWSEStockSuggestion = TaiwanStock
 
 private struct InvestmentPayload: Encodable {
     let user_id: UUID
@@ -212,11 +191,11 @@ struct InvestmentsView: View {
                     } header: { Text("加密貨幣") }
                 }
                 Section {
-                    Text(quoteDateLabel.map { "台股上市免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
-                         ?? "台股上市免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
+                    Text(quoteDateLabel.map { "台股上市／上櫃免費收盤行情｜資料日期：\($0)｜非盤中即時報價" }
+                         ?? "台股上市／上櫃免費盤後收盤行情；下拉可更新。未取得報價時會沿用手動價格。")
                         .font(.footnote)
                         .foregroundStyle(AppTheme.secondaryText)
-                    Text("資料來源：臺灣證券交易所上市行情 OpenAPI。上櫃、興櫃及海外市場目前可手動輸入價格。")
+                    Text("資料來源：TWSE 上市行情及 TPEx 上櫃行情／上櫃與興櫃公司基本資料 OpenAPI。興櫃行情未接入自動報價時沿用手動價格。")
                         .font(.caption2)
                         .foregroundStyle(AppTheme.secondaryText)
                 }
@@ -225,6 +204,7 @@ struct InvestmentsView: View {
             .background(AppTheme.background)
             .navigationTitle("投資管理")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAdd = true } label: {
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(AppTheme.champagne)
@@ -310,30 +290,13 @@ struct InvestmentsView: View {
     }
 
     @MainActor private func loadTWSEResults() async {
-        guard let url = URL(string: "https://openapi.twse.com.tw/v1/exchangeReport/STOCK_DAY_ALL") else { return }
-        do {
-            var request = URLRequest(url: url)
-            request.timeoutInterval = 20
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
-            let rows = try JSONDecoder().decode([TWSEDailyQuote].self, from: data)
-            var prices: [String: Double] = [:]
-            for row in rows {
-                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let price = row.price, price > 0, !code.isEmpty { prices[code] = price }
-            }
-            twseStocks = rows.compactMap { row in
-                let code = row.Code.trimmingCharacters(in: .whitespacesAndNewlines)
-                let name = row.Name.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard !code.isEmpty, !name.isEmpty else { return nil }
-                return TWSEStockSuggestion(code: code, name: name)
-            }.sorted { $0.code < $1.code }
-            guard !prices.isEmpty else { return }
+        async let catalog = TaiwanStockService.fetchCatalog()
+        async let quotes = TaiwanStockService.fetchQuotes()
+        let (stocks, prices) = await (catalog, quotes)
+        if !stocks.isEmpty { twseStocks = stocks }
+        if !prices.isEmpty {
             twseQuotes = prices
-            quoteDateLabel = rows.first?.displayDate
-        } catch {
-            // Keep the last manually entered or previously saved price if the public feed is unavailable.
+            quoteDateLabel = nil
         }
     }
 
@@ -481,7 +444,7 @@ private struct InvestmentEditor: View {
                             editorField("名稱", placeholder: "例如 台積電", text: $name)
                             editorField("股票代號", placeholder: "例如 2330", text: $symbol)
                             let query = (symbol.isEmpty ? name : symbol).trimmingCharacters(in: .whitespacesAndNewlines)
-                            if type == "tw_stock", !query.isEmpty {
+                            if ["tw_stock", "tw_otc", "tw_emerging"].contains(type), !query.isEmpty {
                                 let matches = stocks.filter {
                                     $0.code.localizedCaseInsensitiveContains(query) ||
                                     $0.name.localizedCaseInsensitiveContains(query)
@@ -493,10 +456,13 @@ private struct InvestmentEditor: View {
                                                 name = stock.name
                                                 symbol = stock.code
                                                 currency = "TWD"
-                                                type = "tw_stock"
+                                                type = stock.assetType
                                             } label: {
                                                 HStack {
-                                                    Text(stock.name).foregroundStyle(.primary)
+                                                    VStack(alignment: .leading, spacing: 2) {
+                                                        Text(stock.name).foregroundStyle(.primary)
+                                                        Text(stock.marketName).font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                                    }
                                                     Spacer()
                                                     Text(stock.code).foregroundStyle(AppTheme.secondaryText)
                                                 }.padding(.vertical, 8)
@@ -694,6 +660,11 @@ private struct CreditCardRecord: Decodable, Identifiable {
     let lastFour: String?
     let closingDay: Int?
     let dueDay: Int?
+    let creditLimit: Double
+    let creditUsedAmount: Double
+    let sortOrder: Int
+    var availableCredit: Double { creditLimit - creditUsedAmount }
+    var usageRatio: Double { creditLimit > 0 ? min(max(creditUsedAmount / creditLimit, 0), 1) : 0 }
     enum CodingKeys: String, CodingKey {
         case id
         case bankName = "bank_name"
@@ -701,6 +672,9 @@ private struct CreditCardRecord: Decodable, Identifiable {
         case lastFour = "last_four"
         case closingDay = "closing_day"
         case dueDay = "due_day"
+        case creditLimit = "credit_limit"
+        case creditUsedAmount = "credit_used_amount"
+        case sortOrder = "sort_order"
     }
 }
 
@@ -711,6 +685,9 @@ private struct CreditCardPayload: Encodable {
     let last_four: String?
     let closing_day: Int?
     let due_day: Int?
+    let credit_limit: Double
+    let credit_used_amount: Double
+    let sort_order: Int
 }
 
 private struct CardChargeRow: Decodable {
@@ -802,6 +779,35 @@ struct CreditCardsView: View {
                                 Text(card.lastFour.map { "•••• \($0)" } ?? "未填卡號")
                                     .font(.caption).foregroundStyle(AppTheme.champagne)
                             }
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack {
+                                    Text("信用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                    Spacer()
+                                    Text(money(card.creditLimit)).font(.subheadline.weight(.semibold).monospacedDigit())
+                                }
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("已使用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                        Text(money(card.creditUsedAmount)).font(.subheadline.weight(.semibold).monospacedDigit())
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("剩餘可用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                        Text(money(card.availableCredit))
+                                            .font(.title3.weight(.bold).monospacedDigit())
+                                            .foregroundStyle(card.availableCredit < 0 ? AppTheme.loss : AppTheme.profit)
+                                    }
+                                }
+                                if card.creditLimit > 0 {
+                                    ProgressView(value: card.usageRatio)
+                                        .tint(card.usageRatio >= 0.9 ? AppTheme.loss : AppTheme.champagne)
+                                    Text("額度使用率 \((card.usageRatio * 100).formatted(.number.precision(.fractionLength(0))))%")
+                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                }
+                            }
+                            .padding(11)
+                            .background(AppTheme.background.opacity(0.72))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("目前未繳").font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -837,16 +843,19 @@ struct CreditCardsView: View {
                                 Task { await archive(card) }
                             }
                         }
+                        .moveDisabled(false)
                     }
+                    .onMove(perform: moveCards)
                 }
                 Section {
-                    Text("消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
+                    Text("按右上角「編輯」可拖曳調整信用卡顯示順序。此排序不會改動額度或消費紀錄。消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
                         .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
             }
             .scrollContentBackground(.hidden).background(AppTheme.background)
             .navigationTitle("信用卡管理")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { activeSheet = .edit(nil) } label: {
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(AppTheme.champagne)
@@ -858,8 +867,8 @@ struct CreditCardsView: View {
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
                 case .edit(let card):
-                    CreditCardEditor(card: card) { id, bank, name, lastFour, closing, due in
-                        await saveCard(id: id, bank: bank, name: name, lastFour: lastFour, closing: closing, due: due)
+                    CreditCardEditor(card: card) { id, bank, name, lastFour, closing, due, limit, used in
+                        await saveCard(id: id, bank: bank, name: name, lastFour: lastFour, closing: closing, due: due, limit: limit, used: used)
                     }.preferredColorScheme(.dark)
                 case .purchase(let card):
                     CardPurchaseEditor(card: card) { name, amount, date, note in
@@ -892,8 +901,8 @@ struct CreditCardsView: View {
         defer { isLoading = false }
         do {
             async let cardRows: [CreditCardRecord] = client.from("credit_cards")
-                .select("id,bank_name,card_name,last_four,closing_day,due_day")
-                .eq("is_active", value: true).order("created_at", ascending: false).execute().value
+                .select("id,bank_name,card_name,last_four,closing_day,due_day,credit_limit,credit_used_amount,sort_order")
+                .eq("is_active", value: true).order("sort_order", ascending: true).order("created_at", ascending: false).execute().value
             async let chargeRows: [CardChargeRow] = client.from("transaction_splits")
                 .select("credit_card_id,amount").eq("payment_method", value: "credit_card").execute().value
             async let paymentRows: [CardPaymentRow] = client.from("card_payments")
@@ -914,11 +923,13 @@ struct CreditCardsView: View {
         }
     }
 
-    @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?) async -> Bool {
+    @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?, limit: Double, used: Double) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
+            let existingOrder = cards.first(where: { $0.id == id })?.sortOrder
+            let nextOrder = (cards.map { $0.sortOrder }.max() ?? -1) + 1
             let payload = CreditCardPayload(user_id: userID, bank_name: bank, card_name: name,
-                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due)
+                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due, credit_limit: limit, credit_used_amount: used, sort_order: existingOrder ?? nextOrder)
             if let id {
                 try await client.from("credit_cards").update(payload).eq("id", value: id.uuidString).execute()
             } else {
@@ -929,6 +940,27 @@ struct CreditCardsView: View {
         } catch {
             errorMessage = "儲存信用卡失敗：\(error.localizedDescription)"
             return false
+        }
+    }
+
+    private func moveCards(from source: IndexSet, to destination: Int) {
+        cards.move(fromOffsets: source, toOffset: destination)
+        Task { await persistCardOrder() }
+    }
+
+    @MainActor private func persistCardOrder() async {
+        do {
+            for (index, card) in cards.enumerated() {
+                struct OrderPayload: Encodable { let sort_order: Int }
+                try await client.from("credit_cards")
+                    .update(OrderPayload(sort_order: index))
+                    .eq("id", value: card.id.uuidString)
+                    .execute()
+            }
+            await load()
+        } catch {
+            errorMessage = "儲存信用卡順序失敗：\\(error.localizedDescription)"
+            await load()
         }
     }
 
@@ -976,17 +1008,19 @@ struct CreditCardsView: View {
 
 private struct CreditCardEditor: View {
     let card: CreditCardRecord?
-    let onSave: (UUID?, String, String, String, Int?, Int?) async -> Bool
+    let onSave: (UUID?, String, String, String, Int?, Int?, Double, Double) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var bank: String
     @State private var name: String
     @State private var lastFour: String
     @State private var closing: String
     @State private var due: String
+    @State private var creditLimit: String
+    @State private var creditUsedAmount: String
     @State private var error: String?
     @State private var saving = false
 
-    init(card: CreditCardRecord?, onSave: @escaping (UUID?, String, String, String, Int?, Int?) async -> Bool) {
+    init(card: CreditCardRecord?, onSave: @escaping (UUID?, String, String, String, Int?, Int?, Double, Double) async -> Bool) {
         self.card = card
         self.onSave = onSave
         _bank = State(initialValue: card?.bankName ?? "")
@@ -994,6 +1028,8 @@ private struct CreditCardEditor: View {
         _lastFour = State(initialValue: card?.lastFour ?? "")
         _closing = State(initialValue: card?.closingDay.map(String.init) ?? "")
         _due = State(initialValue: card?.dueDay.map(String.init) ?? "")
+        _creditLimit = State(initialValue: card.map { String($0.creditLimit) } ?? "")
+        _creditUsedAmount = State(initialValue: card.map { String($0.creditUsedAmount) } ?? "")
     }
 
     var body: some View {
@@ -1006,6 +1042,12 @@ private struct CreditCardEditor: View {
                         .onChange(of: lastFour) { _, value in lastFour = String(value.filter(\.isNumber).prefix(4)) }
                     TextField("結帳日（1–31，選填）", text: $closing).keyboardType(.numberPad)
                     TextField("繳款日（1–31，選填）", text: $due).keyboardType(.numberPad)
+                }
+                Section("獨立額度設定") {
+                    TextField("信用卡總額度（新台幣）", text: $creditLimit).keyboardType(.decimalPad)
+                    TextField("目前已使用額度（新台幣）", text: $creditUsedAmount).keyboardType(.decimalPad)
+                    Text("剩餘可用額度會以總額度減去已使用額度計算。這兩項數字獨立手動維護，不會跟消費、繳款、收支或錢包資料同步。")
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
                 Text("只需輸入末四碼，請勿輸入完整卡號或安全碼。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
@@ -1033,8 +1075,13 @@ private struct CreditCardEditor: View {
               (due.isEmpty || (d != nil && (1...31).contains(d!))) else {
             error = "結帳日及繳款日請輸入 1 到 31。"; return
         }
+        let limitValue = creditLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditLimit.replacingOccurrences(of: ",", with: ""))
+        let usedValue = creditUsedAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditUsedAmount.replacingOccurrences(of: ",", with: ""))
+        guard let limitValue, let usedValue, limitValue >= 0, usedValue >= 0 else {
+            error = "信用額度及已使用額度請輸入 0 或正數。"; return
+        }
         saving = true
-        let ok = await onSave(card?.id, b, n, lastFour, c, d)
+        let ok = await onSave(card?.id, b, n, lastFour, c, d, limitValue, usedValue)
         saving = false
         if ok { dismiss() }
     }

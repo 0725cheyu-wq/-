@@ -204,6 +204,7 @@ struct InvestmentsView: View {
             .background(AppTheme.background)
             .navigationTitle("投資管理")
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { showingAdd = true } label: {
                         Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(AppTheme.champagne)
@@ -661,6 +662,7 @@ private struct CreditCardRecord: Decodable, Identifiable {
     let dueDay: Int?
     let creditLimit: Double
     let creditUsedAmount: Double
+    let sortOrder: Int
     var availableCredit: Double { creditLimit - creditUsedAmount }
     var usageRatio: Double { creditLimit > 0 ? min(max(creditUsedAmount / creditLimit, 0), 1) : 0 }
     enum CodingKeys: String, CodingKey {
@@ -672,6 +674,7 @@ private struct CreditCardRecord: Decodable, Identifiable {
         case dueDay = "due_day"
         case creditLimit = "credit_limit"
         case creditUsedAmount = "credit_used_amount"
+        case sortOrder = "sort_order"
     }
 }
 
@@ -684,6 +687,7 @@ private struct CreditCardPayload: Encodable {
     let due_day: Int?
     let credit_limit: Double
     let credit_used_amount: Double
+    let sort_order: Int
 }
 
 private struct CardChargeRow: Decodable {
@@ -839,10 +843,12 @@ struct CreditCardsView: View {
                                 Task { await archive(card) }
                             }
                         }
+                        .moveDisabled(false)
                     }
+                    .onMove(perform: moveCards)
                 }
                 Section {
-                    Text("消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
+                    Text("按右上角「編輯」可拖曳調整信用卡顯示順序。此排序不會改動額度或消費紀錄。消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
                         .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
             }
@@ -894,8 +900,8 @@ struct CreditCardsView: View {
         defer { isLoading = false }
         do {
             async let cardRows: [CreditCardRecord] = client.from("credit_cards")
-                .select("id,bank_name,card_name,last_four,closing_day,due_day,credit_limit,credit_used_amount")
-                .eq("is_active", value: true).order("created_at", ascending: false).execute().value
+                .select("id,bank_name,card_name,last_four,closing_day,due_day,credit_limit,credit_used_amount,sort_order")
+                .eq("is_active", value: true).order("sort_order", ascending: true).order("created_at", ascending: false).execute().value
             async let chargeRows: [CardChargeRow] = client.from("transaction_splits")
                 .select("credit_card_id,amount").eq("payment_method", value: "credit_card").execute().value
             async let paymentRows: [CardPaymentRow] = client.from("card_payments")
@@ -919,8 +925,10 @@ struct CreditCardsView: View {
     @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?, limit: Double, used: Double) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
+            let existingOrder = cards.first(where: { $0.id == id })?.sortOrder
+            let nextOrder = (cards.map { $0.sortOrder }.max() ?? -1) + 1
             let payload = CreditCardPayload(user_id: userID, bank_name: bank, card_name: name,
-                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due, credit_limit: limit, credit_used_amount: used)
+                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due, credit_limit: limit, credit_used_amount: used, sort_order: existingOrder ?? nextOrder)
             if let id {
                 try await client.from("credit_cards").update(payload).eq("id", value: id.uuidString).execute()
             } else {
@@ -931,6 +939,27 @@ struct CreditCardsView: View {
         } catch {
             errorMessage = "儲存信用卡失敗：\(error.localizedDescription)"
             return false
+        }
+    }
+
+    private func moveCards(from source: IndexSet, to destination: Int) {
+        cards.move(fromOffsets: source, toOffset: destination)
+        Task { await persistCardOrder() }
+    }
+
+    @MainActor private func persistCardOrder() async {
+        do {
+            for (index, card) in cards.enumerated() {
+                struct OrderPayload: Encodable { let sort_order: Int }
+                try await client.from("credit_cards")
+                    .update(OrderPayload(sort_order: index))
+                    .eq("id", value: card.id.uuidString)
+                    .execute()
+            }
+            await load()
+        } catch {
+            errorMessage = "儲存信用卡順序失敗：\\(error.localizedDescription)"
+            await load()
         }
     }
 

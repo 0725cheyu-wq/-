@@ -659,6 +659,10 @@ private struct CreditCardRecord: Decodable, Identifiable {
     let lastFour: String?
     let closingDay: Int?
     let dueDay: Int?
+    let creditLimit: Double
+    let creditUsedAmount: Double
+    var availableCredit: Double { creditLimit - creditUsedAmount }
+    var usageRatio: Double { creditLimit > 0 ? min(max(creditUsedAmount / creditLimit, 0), 1) : 0 }
     enum CodingKeys: String, CodingKey {
         case id
         case bankName = "bank_name"
@@ -666,6 +670,8 @@ private struct CreditCardRecord: Decodable, Identifiable {
         case lastFour = "last_four"
         case closingDay = "closing_day"
         case dueDay = "due_day"
+        case creditLimit = "credit_limit"
+        case creditUsedAmount = "credit_used_amount"
     }
 }
 
@@ -676,6 +682,8 @@ private struct CreditCardPayload: Encodable {
     let last_four: String?
     let closing_day: Int?
     let due_day: Int?
+    let credit_limit: Double
+    let credit_used_amount: Double
 }
 
 private struct CardChargeRow: Decodable {
@@ -767,6 +775,35 @@ struct CreditCardsView: View {
                                 Text(card.lastFour.map { "•••• \($0)" } ?? "未填卡號")
                                     .font(.caption).foregroundStyle(AppTheme.champagne)
                             }
+                            VStack(alignment: .leading, spacing: 7) {
+                                HStack {
+                                    Text("信用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                    Spacer()
+                                    Text(money(card.creditLimit)).font(.subheadline.weight(.semibold).monospacedDigit())
+                                }
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("已使用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                        Text(money(card.creditUsedAmount)).font(.subheadline.weight(.semibold).monospacedDigit())
+                                    }
+                                    Spacer()
+                                    VStack(alignment: .trailing, spacing: 2) {
+                                        Text("剩餘可用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                        Text(money(card.availableCredit))
+                                            .font(.title3.weight(.bold).monospacedDigit())
+                                            .foregroundStyle(card.availableCredit < 0 ? AppTheme.loss : AppTheme.profit)
+                                    }
+                                }
+                                if card.creditLimit > 0 {
+                                    ProgressView(value: card.usageRatio)
+                                        .tint(card.usageRatio >= 0.9 ? AppTheme.loss : AppTheme.champagne)
+                                    Text("額度使用率 \((card.usageRatio * 100).formatted(.number.precision(.fractionLength(0))))%")
+                                        .font(.caption2).foregroundStyle(AppTheme.secondaryText)
+                                }
+                            }
+                            .padding(11)
+                            .background(AppTheme.background.opacity(0.72))
+                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                             HStack {
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text("目前未繳").font(.caption).foregroundStyle(AppTheme.secondaryText)
@@ -823,8 +860,8 @@ struct CreditCardsView: View {
             .sheet(item: $activeSheet) { sheet in
                 switch sheet {
                 case .edit(let card):
-                    CreditCardEditor(card: card) { id, bank, name, lastFour, closing, due in
-                        await saveCard(id: id, bank: bank, name: name, lastFour: lastFour, closing: closing, due: due)
+                    CreditCardEditor(card: card) { id, bank, name, lastFour, closing, due, limit, used in
+                        await saveCard(id: id, bank: bank, name: name, lastFour: lastFour, closing: closing, due: due, limit: limit, used: used)
                     }.preferredColorScheme(.dark)
                 case .purchase(let card):
                     CardPurchaseEditor(card: card) { name, amount, date, note in
@@ -857,7 +894,7 @@ struct CreditCardsView: View {
         defer { isLoading = false }
         do {
             async let cardRows: [CreditCardRecord] = client.from("credit_cards")
-                .select("id,bank_name,card_name,last_four,closing_day,due_day")
+                .select("id,bank_name,card_name,last_four,closing_day,due_day,credit_limit,credit_used_amount")
                 .eq("is_active", value: true).order("created_at", ascending: false).execute().value
             async let chargeRows: [CardChargeRow] = client.from("transaction_splits")
                 .select("credit_card_id,amount").eq("payment_method", value: "credit_card").execute().value
@@ -879,11 +916,11 @@ struct CreditCardsView: View {
         }
     }
 
-    @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?) async -> Bool {
+    @MainActor private func saveCard(id: UUID?, bank: String, name: String, lastFour: String, closing: Int?, due: Int?, limit: Double, used: Double) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
             let payload = CreditCardPayload(user_id: userID, bank_name: bank, card_name: name,
-                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due)
+                last_four: lastFour.isEmpty ? nil : lastFour, closing_day: closing, due_day: due, credit_limit: limit, credit_used_amount: used)
             if let id {
                 try await client.from("credit_cards").update(payload).eq("id", value: id.uuidString).execute()
             } else {
@@ -941,17 +978,19 @@ struct CreditCardsView: View {
 
 private struct CreditCardEditor: View {
     let card: CreditCardRecord?
-    let onSave: (UUID?, String, String, String, Int?, Int?) async -> Bool
+    let onSave: (UUID?, String, String, String, Int?, Int?, Double, Double) async -> Bool
     @Environment(\.dismiss) private var dismiss
     @State private var bank: String
     @State private var name: String
     @State private var lastFour: String
     @State private var closing: String
     @State private var due: String
+    @State private var creditLimit: String
+    @State private var creditUsedAmount: String
     @State private var error: String?
     @State private var saving = false
 
-    init(card: CreditCardRecord?, onSave: @escaping (UUID?, String, String, String, Int?, Int?) async -> Bool) {
+    init(card: CreditCardRecord?, onSave: @escaping (UUID?, String, String, String, Int?, Int?, Double, Double) async -> Bool) {
         self.card = card
         self.onSave = onSave
         _bank = State(initialValue: card?.bankName ?? "")
@@ -959,6 +998,8 @@ private struct CreditCardEditor: View {
         _lastFour = State(initialValue: card?.lastFour ?? "")
         _closing = State(initialValue: card?.closingDay.map(String.init) ?? "")
         _due = State(initialValue: card?.dueDay.map(String.init) ?? "")
+        _creditLimit = State(initialValue: card.map { String($0.creditLimit) } ?? "")
+        _creditUsedAmount = State(initialValue: card.map { String($0.creditUsedAmount) } ?? "")
     }
 
     var body: some View {
@@ -971,6 +1012,12 @@ private struct CreditCardEditor: View {
                         .onChange(of: lastFour) { _, value in lastFour = String(value.filter(\.isNumber).prefix(4)) }
                     TextField("結帳日（1–31，選填）", text: $closing).keyboardType(.numberPad)
                     TextField("繳款日（1–31，選填）", text: $due).keyboardType(.numberPad)
+                }
+                Section("獨立額度設定") {
+                    TextField("信用卡總額度（新台幣）", text: $creditLimit).keyboardType(.decimalPad)
+                    TextField("目前已使用額度（新台幣）", text: $creditUsedAmount).keyboardType(.decimalPad)
+                    Text("剩餘可用額度會以總額度減去已使用額度計算。這兩項數字獨立手動維護，不會跟消費、繳款、收支或錢包資料同步。")
+                        .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
                 Text("只需輸入末四碼，請勿輸入完整卡號或安全碼。")
                     .font(.footnote).foregroundStyle(AppTheme.secondaryText)
@@ -998,8 +1045,13 @@ private struct CreditCardEditor: View {
               (due.isEmpty || (d != nil && (1...31).contains(d!))) else {
             error = "結帳日及繳款日請輸入 1 到 31。"; return
         }
+        let limitValue = creditLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditLimit.replacingOccurrences(of: ",", with: ""))
+        let usedValue = creditUsedAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditUsedAmount.replacingOccurrences(of: ",", with: ""))
+        guard let limitValue, let usedValue, limitValue >= 0, usedValue >= 0 else {
+            error = "信用額度及已使用額度請輸入 0 或正數。"; return
+        }
         saving = true
-        let ok = await onSave(card?.id, b, n, lastFour, c, d)
+        let ok = await onSave(card?.id, b, n, lastFour, c, d, limitValue, usedValue)
         saving = false
         if ok { dismiss() }
     }

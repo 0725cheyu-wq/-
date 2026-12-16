@@ -43,7 +43,7 @@ private struct AuthenticationView: View {
                     .foregroundStyle(AppTheme.champagne)
 
                 VStack(spacing: 8) {
-                    Text("Personal Finance")
+                    Text("財富管家")
                         .font(.largeTitle.weight(.bold))
                         .foregroundStyle(.white)
                     Text(isCreatingAccount ? "建立帳號，開始管理你的財務" : "登入以查看你的個人財務資料")

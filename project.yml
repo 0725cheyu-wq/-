@@ -7,6 +7,8 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "2"
 packages:
   Supabase:
     url: https://github.com/supabase/supabase-swift
@@ -28,9 +30,9 @@ targets:
             CFBundleTypeRole: Editor
             CFBundleURLSchemes:
               - com.cheyu.PersonalFinanceApp
+        UILaunchStoryboardName: LaunchScreen
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cheyu.PersonalFinanceApp
-        INFOPLIST_KEY_CFBundleDisplayName: Personal Finance
-        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_CFBundleDisplayName: 財富管家
         GENERATE_INFOPLIST_FILE: YES

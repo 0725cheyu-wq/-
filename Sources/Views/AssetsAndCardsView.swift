@@ -4,6 +4,7 @@ import Supabase
 private struct InvestmentRecord: Decodable, Identifiable {
     let id: UUID
     let assetType: String
+    let market: String?
     let symbol: String?
     let name: String
     let currencyCode: String
@@ -15,6 +16,7 @@ private struct InvestmentRecord: Decodable, Identifiable {
     enum CodingKeys: String, CodingKey {
         case id, name, symbol
         case assetType = "asset_type"
+        case market
         case currencyCode = "currency_code"
         case manualPrice = "manual_price"
         case latestPrice = "latest_price"
@@ -30,6 +32,7 @@ private typealias TWSEStockSuggestion = TaiwanStock
 private struct InvestmentPayload: Encodable {
     let user_id: UUID
     let asset_type: String
+    let market: String?
     let symbol: String?
     let name: String
     let currency_code: String
@@ -84,9 +87,10 @@ struct InvestmentsView: View {
     private var cryptoItems: [InvestmentRecord] { items.filter { $0.assetType == "crypto" } }
     private func marketLabel(_ type: String) -> String {
         switch type {
-        case "tw_stock": return "上市"
-        case "tw_otc": return "上櫃"
-        case "tw_emerging": return "興櫃"
+        case "listed": return "上市"
+        case "otc": return "上櫃"
+        case "emerging": return "興櫃"
+        case "tw_stock": return "台股"
         case "us_stock": return "美股"
         case "hk_stock": return "港股"
         case "etf": return "ETF"
@@ -101,7 +105,7 @@ struct InvestmentsView: View {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.name).font(.headline)
-                    Text("\(marketLabel(item.assetType)) · \(item.symbol ?? item.assetType)").font(.caption).foregroundStyle(AppTheme.secondaryText)
+                    Text("\(marketLabel(item.market ?? item.assetType)) · \(item.symbol ?? item.assetType)").font(.caption).foregroundStyle(AppTheme.secondaryText)
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 3) {
@@ -248,7 +252,7 @@ struct InvestmentsView: View {
         defer { isLoading = false }
         do {
             let rows: [InvestmentRecord] = try await client.from("investments")
-                .select("id,asset_type,symbol,name,currency_code,manual_price,latest_price,quantity,cost_basis,wallet_name")
+                .select("id,asset_type,market,symbol,name,currency_code,manual_price,latest_price,quantity,cost_basis,wallet_name")
                 .eq("is_archived", value: false)
                 .order("created_at", ascending: false).execute().value
             items = rows
@@ -300,12 +304,22 @@ struct InvestmentsView: View {
         }
     }
 
+    private func marketValue(for type: String) -> String? {
+        switch type {
+        case "tw_stock": return "listed"
+        case "tw_otc": return "otc"
+        case "tw_emerging": return "emerging"
+        default: return nil
+        }
+    }
+
     @MainActor private func add(name: String, type: String, symbol: String, currency: String,
                                 price: Double?, quantity: Double, costBasis: Double, walletName: String?) async -> Bool {
         do {
             let userID = try await client.auth.session.user.id
-            let payload = InvestmentPayload(user_id: userID, asset_type: type,
-                symbol: symbol.isEmpty ? nil : symbol, name: name, currency_code: currency,
+            let isTaiwanStock = ["tw_stock", "tw_otc", "tw_emerging"].contains(type)
+            let payload = InvestmentPayload(user_id: userID, asset_type: isTaiwanStock ? "tw_stock" : type,
+                market: marketValue(for: type), symbol: symbol.isEmpty ? nil : symbol, name: name, currency_code: currency,
                 manual_price: price, quantity: quantity, cost_basis: costBasis, wallet_name: walletName)
             try await client.from("investments").insert(payload).execute()
             await load()
@@ -316,7 +330,9 @@ struct InvestmentsView: View {
     @MainActor private func update(id: UUID, name: String, type: String, symbol: String,
                                    currency: String, price: Double?, quantity: Double, costBasis: Double, walletName: String?) async -> Bool {
         do {
-            let payload = InvestmentUpdatePayload(asset_type: type, symbol: symbol.isEmpty ? nil : symbol,
+            let isTaiwanStock = ["tw_stock", "tw_otc", "tw_emerging"].contains(type)
+            let payload = InvestmentUpdatePayload(asset_type: isTaiwanStock ? "tw_stock" : type,
+                market: marketValue(for: type), symbol: symbol.isEmpty ? nil : symbol,
                 name: name, currency_code: currency, manual_price: price, quantity: quantity, cost_basis: costBasis, wallet_name: walletName)
             try await client.from("investments").update(payload).eq("id", value: id.uuidString).execute()
             await load()
@@ -390,7 +406,7 @@ private struct InvestmentEditor: View {
         self.stocks = stocks
         self.onSave = onSave
         _name = State(initialValue: existing?.name ?? "")
-        _type = State(initialValue: existing?.assetType ?? "tw_stock")
+        _type = State(initialValue: existing?.market.map { $0 == "listed" ? "tw_stock" : ($0 == "otc" ? "tw_otc" : "tw_emerging") } ?? existing?.assetType ?? "tw_stock")
         _symbol = State(initialValue: existing?.symbol ?? "")
         _currency = State(initialValue: existing?.currencyCode ?? "TWD")
         _price = State(initialValue: existing?.manualPrice.map { value in String(describing: value) } ?? "")

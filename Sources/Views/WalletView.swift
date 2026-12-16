@@ -7,7 +7,7 @@ private struct WalletAccount: Decodable, Identifiable {
     let balance: Double
     let currencyCode: String
     let sortOrder: Int
-    enum CodingKeys:: String, CodingKey {
+    enum CodingKeys: String, CodingKey {
         case id, name, balance
         case currencyCode = "currency_code"
         case sortOrder = "sort_order"

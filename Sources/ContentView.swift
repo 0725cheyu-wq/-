@@ -191,6 +191,7 @@ private struct OverviewCardAmount: Decodable {
 private struct OverviewView: View {
     let onNavigate: (NavigationFeature) -> Void
     let isActive: Bool
+    @Environment(\.scenePhase) private var scenePhase
     @State private var rows: [OverviewTransaction] = []
     @State private var walletAccounts: [OverviewWalletAccount] = []
     @State private var investments: [OverviewInvestment] = []
@@ -363,17 +364,15 @@ private struct OverviewView: View {
                     .preferredColorScheme(.dark)
             }
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .refreshable { await loadMonth(); await ReminderScheduler.refresh(client: client) }
-            .task {
-                await loadMonth()
-                await ReminderScheduler.refresh(client: client)
-            }
+            .refreshable { await refreshOverview() }
+            .task { await refreshOverview() }
             .onChange(of: isActive) { _, active in
                 guard active else { return }
-                Task {
-                    await loadMonth()
-                    await ReminderScheduler.refresh(client: client)
-                }
+                Task { await refreshOverview() }
+            }
+            .onChange(of: scenePhase) { _, phase in
+                guard phase == .active, isActive else { return }
+                Task { await refreshOverview() }
             }
             .alert("總覽資料", isPresented: Binding(
                 get: { errorMessage != nil },
@@ -404,6 +403,12 @@ private struct OverviewView: View {
 
     private func money(_ amount: Double) -> String {
         amount.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
+    }
+
+    @MainActor
+    private func refreshOverview() async {
+        await loadMonth()
+        await ReminderScheduler.refresh(client: client)
     }
 
     @MainActor

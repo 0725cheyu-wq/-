@@ -40,26 +40,39 @@ struct WalletView: View {
     @State private var errorMessage: String?
     private let client = SupabaseConfig.client
 
-    private var total: Double { accounts.reduce(0) { $0 + $1.balance } }
+    private var currencyTotals: [(code: String, amount: Double)] {
+        let grouped = Dictionary(grouping: accounts, by: { $0.currencyCode })
+        return grouped.map { (code: $0.key, amount: $0.value.reduce(0) { $0 + $1.balance }) }
+            .sorted { $0.code < $1.code }
+    }
 
     var body: some View {
         NavigationStack {
             List {
-                if !foreignOnly {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("現金總額")
-                            .font(.subheadline)
+                Section("各幣別總額") {
+                    if isLoading {
+                        ProgressView("統計各幣別餘額…")
+                    } else if currencyTotals.isEmpty {
+                        Text("尚無帳戶餘額")
                             .foregroundStyle(AppTheme.secondaryText)
-                        Text(money(total))
-                            .font(.system(size: 28, weight: .semibold, design: .rounded))
-                            .foregroundStyle(AppTheme.champagne)
-                        Text("這裡記錄你目前各銀行與手上現金的實際餘額。")
-                            .font(.footnote)
-                            .foregroundStyle(AppTheme.secondaryText)
+                    } else {
+                        ForEach(currencyTotals, id: \.code) { item in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(currencyName(item.code)).font(.subheadline.weight(.medium))
+                                    Text(item.code).font(.caption).foregroundStyle(AppTheme.secondaryText)
+                                }
+                                Spacer()
+                                Text(money(item.amount, currency: item.code))
+                                    .font(.system(.body, design: .rounded).weight(.semibold))
+                                    .foregroundStyle(AppTheme.champagne)
+                            }
+                            .padding(.vertical, 3)
+                        }
                     }
-                    .padding(.vertical, 8)
-                }
+                    Text("不同幣別分開加總，不會將外幣直接換算或混加。")
+                        .font(.footnote)
+                        .foregroundStyle(AppTheme.secondaryText)
                 }
 
                 Section(foreignOnly ? "外幣帳戶" : "銀行與現金帳戶") {
@@ -89,7 +102,7 @@ struct WalletView: View {
                                                 .foregroundStyle(AppTheme.secondaryText)
                                         }
                                         Spacer()
-                                        Text(money(account.balance))
+                                        Text(money(account.balance, currency: account.currencyCode))
                                             .font(.system(.body, design: .rounded).weight(.semibold))
                                             .foregroundStyle(.primary)
                                     }
@@ -302,8 +315,19 @@ struct WalletView: View {
         }
     }
 
-    private func money(_ amount: Double) -> String {
-        amount.formatted(.currency(code: "TWD").precision(.fractionLength(0)))
+    private func money(_ amount: Double, currency: String) -> String {
+        amount.formatted(.currency(code: currency).precision(.fractionLength(0)))
+    }
+
+    private func currencyName(_ code: String) -> String {
+        switch code {
+        case "TWD": return "新台幣"
+        case "USD": return "美元"
+        case "HKD": return "港幣"
+        case "CNY": return "人民幣"
+        case "JPY": return "日圓"
+        default: return code
+        }
     }
 }
 
@@ -389,7 +413,7 @@ private struct WalletBalanceAdditionEditor: View {
             Form {
                 Section("增加帳戶餘額") {
                     LabeledContent("帳戶", value: account.name)
-                    LabeledContent("目前餘額", value: account.balance.formatted(.number.grouping(.automatic).precision(.fractionLength(0))) + " " + account.currencyCode)
+                    LabeledContent("目前餘額", value: money(account.balance, currency: account.currencyCode))
                     TextField("要增加的金額", text: $amount)
                         .keyboardType(.decimalPad)
                 }

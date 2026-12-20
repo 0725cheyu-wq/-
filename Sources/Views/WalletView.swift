@@ -413,7 +413,7 @@ private struct WalletBalanceAdditionEditor: View {
             Form {
                 Section("增加帳戶餘額") {
                     LabeledContent("帳戶", value: account.name)
-                    LabeledContent("目前餘額", value: money(account.balance, currency: account.currencyCode))
+                    LabeledContent("目前餘額", value: account.balance.formatted(.currency(code: account.currencyCode).precision(.fractionLength(0))))
                     TextField("要增加的金額", text: $amount)
                         .keyboardType(.decimalPad)
                 }

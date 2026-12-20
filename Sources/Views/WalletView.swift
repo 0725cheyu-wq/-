@@ -102,7 +102,7 @@ struct WalletView: View {
                                                 .foregroundStyle(AppTheme.secondaryText)
                                         }
                                         Spacer()
-                                        Text(money(account.balance, currency: account.currencyCode))
+                                        Text(account.balance.formatted(.currency(code: account.currencyCode).precision(.fractionLength(0))))
                                             .font(.system(.body, design: .rounded).weight(.semibold))
                                             .foregroundStyle(.primary)
                                     }

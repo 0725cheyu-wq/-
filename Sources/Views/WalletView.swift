@@ -104,7 +104,7 @@ struct WalletView: View {
                                         .foregroundStyle(AppTheme.profit)
                                 }
                                 .buttonStyle(.borderless)
-                                .accessibilityLabel("增加\\(account.name)餘額")
+                                .accessibilityLabel("增加\(account.name)餘額")
                             }
                         }
                         .onMove(perform: moveAccounts)
@@ -193,7 +193,7 @@ struct WalletView: View {
             await load()
             return true
         } catch {
-            errorMessage = "增加帳戶金額失敗：\\(error.localizedDescription)"
+            errorMessage = "增加帳戶金額失敗：\(error.localizedDescription)"
             return false
         }
     }
@@ -339,7 +339,7 @@ private struct WalletAccountEditor: View {
 private struct WalletBalanceAdditionEditor: View {
     let account: WalletAccount
     let onAdd: (Double) async -> Bool
-    @Environment(\\.dismiss) private var dismiss
+    @Environment(\.dismiss) private var dismiss
     @State private var amount = ""
     @State private var error: String?
     @State private var saving = false

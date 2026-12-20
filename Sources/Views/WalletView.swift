@@ -22,12 +22,19 @@ private struct WalletAccountPayload: Encodable {
     let sort_order: Int
 }
 
+private struct WalletTransferParams: Encodable {
+    let p_from_account_id: UUID
+    let p_to_account_id: UUID
+    let p_amount: Double
+}
+
 struct WalletView: View {
     let foreignOnly: Bool
     init(foreignOnly: Bool = false) { self.foreignOnly = foreignOnly }
     @State private var accounts: [WalletAccount] = []
     @State private var editingAccount: WalletAccount?
     @State private var addingAmountAccount: WalletAccount?
+    @State private var showingTransfer = false
     @State private var showingEditor = false
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -121,7 +128,18 @@ struct WalletView: View {
             .navigationTitle(foreignOnly ? "外幣設定" : "錢包／現金")
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { EditButton() }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if !foreignOnly {
+                        Button {
+                            showingTransfer = true
+                        } label: {
+                            Image(systemName: "arrow.left.arrow.right")
+                                .font(.title3)
+                                .foregroundStyle(AppTheme.champagne)
+                        }
+                        .disabled(accounts.count < 2)
+                        .accessibilityLabel("銀行帳戶轉帳")
+                    }
                     Button {
                         editingAccount = nil
                         showingEditor = true
@@ -143,6 +161,12 @@ struct WalletView: View {
             .sheet(item: $addingAmountAccount) { account in
                 WalletBalanceAdditionEditor(account: account) { amount in
                     await addBalance(to: account, amount: amount)
+                }
+                .preferredColorScheme(.dark)
+            }
+            .sheet(isPresented: $showingTransfer) {
+                WalletTransferEditor(accounts: accounts) { fromID, toID, amount in
+                    await transfer(from: fromID, to: toID, amount: amount)
                 }
                 .preferredColorScheme(.dark)
             }
@@ -194,6 +218,22 @@ struct WalletView: View {
             return true
         } catch {
             errorMessage = "增加帳戶金額失敗：\(error.localizedDescription)"
+            return false
+        }
+    }
+
+    @MainActor private func transfer(from fromID: UUID, to toID: UUID, amount: Double) async -> Bool {
+        do {
+            let params = WalletTransferParams(
+                p_from_account_id: fromID,
+                p_to_account_id: toID,
+                p_amount: amount
+            )
+            try await client.rpc("transfer_wallet_funds", params: params).execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "銀行轉帳失敗：\(error.localizedDescription)"
             return false
         }
     }
@@ -385,6 +425,92 @@ private struct WalletBalanceAdditionEditor: View {
         }
         saving = true
         let ok = await onAdd(parsed)
+        saving = false
+        if ok { dismiss() }
+    }
+}
+
+
+private struct WalletTransferEditor: View {
+    let accounts: [WalletAccount]
+    let onTransfer: (UUID, UUID, Double) async -> Bool
+    @Environment(\.dismiss) private var dismiss
+    @State private var fromID: UUID
+    @State private var toID: UUID
+    @State private var amount = ""
+    @State private var error: String?
+    @State private var saving = false
+
+    init(accounts: [WalletAccount], onTransfer: @escaping (UUID, UUID, Double) async -> Bool) {
+        self.accounts = accounts
+        self.onTransfer = onTransfer
+        _fromID = State(initialValue: accounts.first?.id ?? UUID())
+        _toID = State(initialValue: accounts.dropFirst().first?.id ?? accounts.first?.id ?? UUID())
+    }
+
+    private var fromAccount: WalletAccount? { accounts.first { $0.id == fromID } }
+    private var toAccount: WalletAccount? { accounts.first { $0.id == toID } }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("轉帳帳戶") {
+                    Picker("轉出帳戶", selection: $fromID) {
+                        ForEach(accounts) { account in
+                            Text("\(account.name)（\(account.currencyCode)）").tag(account.id)
+                        }
+                    }
+                    Picker("轉入帳戶", selection: $toID) {
+                        ForEach(accounts) { account in
+                            Text("\(account.name)（\(account.currencyCode)）").tag(account.id)
+                        }
+                    }
+                }
+                Section("轉帳金額") {
+                    TextField("輸入轉帳金額", text: $amount)
+                        .keyboardType(.decimalPad)
+                    if let fromAccount {
+                        LabeledContent("轉出帳戶餘額", value: fromAccount.balance.formatted(.number.grouping(.automatic).precision(.fractionLength(0))) + " " + fromAccount.currencyCode)
+                    }
+                    if let fromAccount, let toAccount, fromAccount.currencyCode != toAccount.currencyCode {
+                        Text("兩個帳戶的幣別不同，無法直接轉帳。請先使用相同幣別的帳戶。")
+                            .font(.footnote)
+                            .foregroundStyle(AppTheme.loss)
+                    }
+                }
+                Text("轉帳會同時扣除轉出帳戶並增加轉入帳戶，不會列入收入或支出。")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.secondaryText)
+                if let error { Text(error).foregroundStyle(AppTheme.loss) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .navigationTitle("銀行轉帳")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium))
+                    }.accessibilityLabel("返回")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "轉帳中…" : "確認轉帳") { Task { await submit() } }
+                        .disabled(saving || accounts.count < 2)
+                }
+            }
+        }
+        .tint(AppTheme.champagne)
+    }
+
+    private func submit() async {
+        guard fromID != toID else { error = "請選擇不同的轉出與轉入帳戶。"; return }
+        guard let fromAccount, let toAccount else { error = "請選擇有效的帳戶。"; return }
+        guard fromAccount.currencyCode == toAccount.currencyCode else { error = "兩個帳戶的幣別不同，不能直接轉帳。"; return }
+        let parsed = Double(amount.replacingOccurrences(of: ",", with: ""))
+        guard let parsed, parsed > 0 else { error = "請輸入大於 0 的轉帳金額。"; return }
+        guard parsed <= fromAccount.balance else { error = "轉出帳戶餘額不足。"; return }
+        saving = true
+        let ok = await onTransfer(fromID, toID, parsed)
         saving = false
         if ok { dismiss() }
     }

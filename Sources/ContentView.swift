@@ -204,8 +204,7 @@ private struct OverviewView: View {
     @State private var twseQuotes: [String: Double] = [:]
     @State private var assetHistory: [AssetValueHistoryPoint] = []
     @State private var showAssetHistory = false
-    @State private var cardCharges: [OverviewCardAmount] = []
-    @State private var cardPayments: [OverviewCardAmount] = []
+    @State private var creditCardBalances: [OverviewCardAmount] = []
     @State private var isLoading = true
     @State private var errorMessage: String?
     @State private var showInsuranceSheet = false
@@ -242,7 +241,7 @@ private struct OverviewView: View {
         return max(0, item.quantity ?? 0) * (quote ?? item.latestPrice ?? item.manualPrice ?? 0)
     }
     private var cardDebt: Double {
-        max(0, cardCharges.reduce(0) { $0 + $1.amount } - cardPayments.reduce(0) { $0 + $1.amount })
+        creditCardBalances.reduce(0) { $0 + max(0, $1.amount) }
     }
     private var netWorth: Double { twdCash + twdInvestments + twdCrypto - cardDebt }
     // 總投入＝股票／ETF 投入成本＋台幣現金與銀行餘額－信用卡未繳款
@@ -442,17 +441,17 @@ private struct OverviewView: View {
                 .eq("is_archived", value: false)
                 .eq("user_id", value: userID.uuidString)
                 .execute().value
-            async let chargeRows: [OverviewCardAmount] = client.from("transaction_splits")
-                .select("amount").eq("payment_method", value: "credit_card").execute().value
-            async let paymentRows: [OverviewCardAmount] = client.from("card_payments")
-                .select("amount").execute().value
-            let (m, c, i, ch, p) = try await (monthRows, cashRows, investmentRows, chargeRows, paymentRows)
+            async let creditRows: [OverviewCardAmount] = client.from("credit_cards")
+                .select("amount:credit_used_amount")
+                .eq("user_id", value: userID.uuidString)
+                .eq("is_active", value: true)
+                .execute().value
+            let (m, c, i, cards) = try await (monthRows, cashRows, investmentRows, creditRows)
             await loadTWSEQuotes()
             rows = m
             walletAccounts = c
             investments = i
-            cardCharges = ch
-            cardPayments = p
+            creditCardBalances = cards
             await refreshAssetHistory(userID: userID, investments: i)
         } catch is CancellationError {
             // Ignore expected cancellation when SwiftUI ends or replaces a refresh task.

@@ -27,6 +27,7 @@ struct WalletView: View {
     init(foreignOnly: Bool = false) { self.foreignOnly = foreignOnly }
     @State private var accounts: [WalletAccount] = []
     @State private var editingAccount: WalletAccount?
+    @State private var addingAmountAccount: WalletAccount?
     @State private var showingEditor = false
     @State private var isLoading = true
     @State private var errorMessage: String?
@@ -62,36 +63,48 @@ struct WalletView: View {
                             description: Text(foreignOnly ? "點選右上角＋，新增銀行及外幣餘額。" : "點選右上角＋，新增銀行帳戶或手上現金。"))
                     } else {
                         ForEach(accounts) { account in
-                            Button {
-                                editingAccount = account
-                                showingEditor = true
-                            } label: {
-                                HStack(spacing: 12) {
-                                    Image(systemName: account.name.contains("現金") ? "banknote" : "building.columns")
-                                        .font(.title3)
-                                        .foregroundStyle(AppTheme.champagne)
-                                        .frame(width: 34)
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(account.name)
-                                            .font(.headline)
+                            HStack(spacing: 10) {
+                                Button {
+                                    editingAccount = account
+                                    showingEditor = true
+                                } label: {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: account.name.contains("現金") ? "banknote" : "building.columns")
+                                            .font(.title3)
+                                            .foregroundStyle(AppTheme.champagne)
+                                            .frame(width: 34)
+                                        VStack(alignment: .leading, spacing: 4) {
+                                            Text(account.name)
+                                                .font(.headline)
+                                                .foregroundStyle(.primary)
+                                            Text(account.currencyCode)
+                                                .font(.caption)
+                                                .foregroundStyle(AppTheme.secondaryText)
+                                        }
+                                        Spacer()
+                                        Text(money(account.balance))
+                                            .font(.system(.body, design: .rounded).weight(.semibold))
                                             .foregroundStyle(.primary)
-                                        Text(account.currencyCode)
-                                            .font(.caption)
-                                            .foregroundStyle(AppTheme.secondaryText)
                                     }
-                                    Spacer()
-                                    Text(money(account.balance))
-                                        .font(.system(.body, design: .rounded).weight(.semibold))
-                                        .foregroundStyle(.primary)
+                                    .padding(.vertical, 5)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.vertical, 5)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .swipeActions {
-                                Button("封存", systemImage: "archive") {
-                                    Task { await archive(account) }
-                                }.tint(.orange)
+                                .buttonStyle(.plain)
+                                .swipeActions {
+                                    Button("封存", systemImage: "archive") {
+                                        Task { await archive(account) }
+                                    }.tint(.orange)
+                                }
+
+                                Button {
+                                    addingAmountAccount = account
+                                } label: {
+                                    Image(systemName: "plus.circle.fill")
+                                        .font(.title2)
+                                        .foregroundStyle(AppTheme.profit)
+                                }
+                                .buttonStyle(.borderless)
+                                .accessibilityLabel("增加\\(account.name)餘額")
                             }
                         }
                         .onMove(perform: moveAccounts)
@@ -127,6 +140,12 @@ struct WalletView: View {
                 }
                 .preferredColorScheme(.dark)
             }
+            .sheet(item: $addingAmountAccount) { account in
+                WalletBalanceAdditionEditor(account: account) { amount in
+                    await addBalance(to: account, amount: amount)
+                }
+                .preferredColorScheme(.dark)
+            }
             .alert("錢包資料", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
@@ -155,6 +174,27 @@ struct WalletView: View {
             return
         } catch {
             errorMessage = "讀取錢包失敗：\(error.localizedDescription)"
+        }
+    }
+
+    @MainActor private func addBalance(to account: WalletAccount, amount: Double) async -> Bool {
+        do {
+            // Read the latest balance before adding, so this action never replaces it with the entered amount.
+            let latest: WalletAccount = try await client.from("wallet_accounts")
+                .select("id,name,balance,currency_code,sort_order")
+                .eq("id", value: account.id.uuidString)
+                .single()
+                .execute().value
+            struct BalancePayload: Encodable { let balance: Double }
+            try await client.from("wallet_accounts")
+                .update(BalancePayload(balance: latest.balance + amount))
+                .eq("id", value: account.id.uuidString)
+                .execute()
+            await load()
+            return true
+        } catch {
+            errorMessage = "增加帳戶金額失敗：\\(error.localizedDescription)"
+            return false
         }
     }
 
@@ -290,6 +330,61 @@ private struct WalletAccountEditor: View {
         guard let parsed, parsed >= 0 else { error = "餘額請輸入 0 或正數。"; return }
         saving = true
         let ok = await onSave(account?.id, cleanName, parsed, currency)
+        saving = false
+        if ok { dismiss() }
+    }
+}
+
+
+private struct WalletBalanceAdditionEditor: View {
+    let account: WalletAccount
+    let onAdd: (Double) async -> Bool
+    @Environment(\\.dismiss) private var dismiss
+    @State private var amount = ""
+    @State private var error: String?
+    @State private var saving = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("增加帳戶餘額") {
+                    LabeledContent("帳戶", value: account.name)
+                    LabeledContent("目前餘額", value: account.balance.formatted(.number.grouping(.automatic).precision(.fractionLength(0))) + " " + account.currencyCode)
+                    TextField("要增加的金額", text: $amount)
+                        .keyboardType(.decimalPad)
+                }
+                Text("輸入的金額會加到目前餘額上，不會取代原本金額。若要直接設定完整餘額，請返回帳戶後點選帳戶名稱進行編輯。")
+                    .font(.footnote)
+                    .foregroundStyle(AppTheme.secondaryText)
+                if let error { Text(error).foregroundStyle(AppTheme.loss) }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .navigationTitle("增加金額")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button { dismiss() } label: {
+                        Image(systemName: "arrow.uturn.backward").font(.system(size: 15, weight: .medium))
+                    }.accessibilityLabel("返回")
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "處理中…" : "確認增加") { Task { await submit() } }
+                        .disabled(saving)
+                }
+            }
+        }
+        .tint(AppTheme.champagne)
+    }
+
+    private func submit() async {
+        let parsed = Double(amount.replacingOccurrences(of: ",", with: ""))
+        guard let parsed, parsed > 0 else {
+            error = "請輸入大於 0 的增加金額。"
+            return
+        }
+        saving = true
+        let ok = await onAdd(parsed)
         saving = false
         if ok { dismiss() }
     }

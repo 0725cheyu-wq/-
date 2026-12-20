@@ -210,6 +210,8 @@ private struct OverviewView: View {
     @State private var showInsuranceSheet = false
     @State private var showNotificationsSheet = false
     @State private var showForeignCurrencySheet = false
+    @AppStorage("overview.foreignCurrencyOne") private var foreignCurrencyOne = "CNY"
+    @AppStorage("overview.foreignCurrencyTwo") private var foreignCurrencyTwo = "HKD"
     @AppStorage("overview.showCash") private var showCash = true
     @AppStorage("overview.showInvestments") private var showInvestments = true
     @AppStorage("overview.showCrypto") private var showCrypto = true
@@ -259,8 +261,10 @@ private struct OverviewView: View {
     }
 
     private var foreignCurrencySummary: String {
-        let foreign = walletAccounts.filter { $0.currencyCode != "TWD" }
-        return foreign.isEmpty ? "尚未設定" : "\(foreign.count) 個外幣帳戶"
+        [foreignCurrencyOne, foreignCurrencyTwo].map { code in
+            let amount = walletAccounts.filter { $0.currencyCode == code }.reduce(0) { $0 + $1.balance }
+            return "\(code) \(amount.formatted(.number.grouping(.automatic).precision(.fractionLength(0))))"
+        }.joined(separator: "  ·  ")
     }
 
     private var monthTitle: String {
@@ -334,7 +338,7 @@ private struct OverviewView: View {
                         if showInvestments { AssetSummaryCard(title: "股票及 ETF", symbol: "chart.line.uptrend.xyaxis", value: money(twdInvestments), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showCrypto { AssetSummaryCard(title: "加密貨幣", symbol: "bitcoinsign.circle", value: money(twdCrypto), detail: "依持有數量及目前價格估算") { onNavigate(.investments) } }
                         if showInsurance { AssetSummaryCard(title: "保險", symbol: "shield", value: "保單管理", detail: "保費、扣款週期及到期提醒") { showInsuranceSheet = true } }
-                        if showOtherAssets { AssetSummaryCard(title: "其他資產／外幣", symbol: "banknote", value: foreignCurrencySummary, detail: "查看及管理各銀行外幣餘額") { showForeignCurrencySheet = true } }
+                        if showOtherAssets { AssetSummaryCard(title: "其他資產／外幣", symbol: "banknote", value: foreignCurrencySummary, detail: "點擊設定要顯示的兩種外幣") { showForeignCurrencySheet = true } }
                         if showCreditCardDebt { AssetSummaryCard(title: "信用卡負債", symbol: "creditcard", value: money(cardDebt), detail: "消費總額扣除已繳款") { onNavigate(.creditCards) } }
                     }
 
@@ -362,7 +366,7 @@ private struct OverviewView: View {
                 }
             }
             .sheet(isPresented: $showInsuranceSheet) { InsuranceView().preferredColorScheme(.dark) }
-            .sheet(isPresented: $showForeignCurrencySheet) { WalletView(foreignOnly: true).preferredColorScheme(.dark) }
+            .sheet(isPresented: $showForeignCurrencySheet) { ForeignCurrencyOverviewSettingsView().preferredColorScheme(.dark) }
             .sheet(isPresented: $showNotificationsSheet) { NotificationsView().preferredColorScheme(.dark) }
             .sheet(isPresented: $showAssetHistory) {
                 AssetHistoryView(points: assetHistory, currentMarketValue: investmentMarketValue, currentInvested: totalInvested)
@@ -537,6 +541,56 @@ private struct AssetHistoryView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() }.foregroundStyle(AppTheme.champagne) } }
         }
+    }
+}
+
+
+private struct ForeignCurrencyOverviewSettingsView: View {
+    @AppStorage("overview.foreignCurrencyOne") private var firstCurrency = "CNY"
+    @AppStorage("overview.foreignCurrencyTwo") private var secondCurrency = "HKD"
+    @Environment(\.dismiss) private var dismiss
+    private let currencies: [(String, String)] = [
+        ("CNY", "人民幣"), ("HKD", "港幣"), ("JPY", "日圓"), ("USD", "美元")
+    ]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("總覽顯示的外幣") {
+                    Picker("第一種外幣", selection: $firstCurrency) {
+                        ForEach(currencies, id: \.0) { code, name in
+                            Text("\(name)（\(code)）").tag(code)
+                        }
+                    }
+                    Picker("第二種外幣", selection: $secondCurrency) {
+                        ForEach(currencies.filter { $0.0 != firstCurrency }, id: \.0) { code, name in
+                            Text("\(name)（\(code)）").tag(code)
+                        }
+                    }
+                }
+                Section {
+                    Text("總覽會將所有相同幣別的銀行與現金帳戶餘額合併，只顯示你選擇的兩種外幣。不同幣別不會直接相加，也不會自動換算成台幣。")
+                        .font(.footnote)
+                        .foregroundStyle(AppTheme.secondaryText)
+                    NavigationLink {
+                        WalletView(foreignOnly: true)
+                    } label: {
+                        Label("管理所有外幣帳戶", systemImage: "wallet.bifold")
+                    }
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .background(AppTheme.background)
+            .navigationTitle("外幣總覽設定")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .foregroundStyle(AppTheme.champagne)
+                }
+            }
+        }
+        .tint(AppTheme.champagne)
     }
 }
 

@@ -47,6 +47,7 @@ struct ContentView: View {
         visibleFeatures.filter { $0 != .investments }
     }
     @State private var selectedTab = "overview"
+    @State private var showingInvestmentManagement = false
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -63,10 +64,15 @@ struct ContentView: View {
         }
         .id(dataRefreshToken)
         .tint(AppTheme.champagne)
+        .sheet(isPresented: $showingInvestmentManagement) {
+            InvestmentsView().preferredColorScheme(.dark)
+        }
     }
 
     private func navigateTo(_ feature: NavigationFeature) {
-        if tabFeatures.contains(feature) {
+        if feature == .investments {
+            showingInvestmentManagement = true
+        } else if tabFeatures.contains(feature) {
             selectedTab = feature.rawValue
         } else {
             selectedTab = "management"

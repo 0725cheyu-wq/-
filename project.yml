@@ -35,4 +35,5 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.cheyu.PersonalFinanceApp
         INFOPLIST_KEY_CFBundleDisplayName: 財富管家
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: YES

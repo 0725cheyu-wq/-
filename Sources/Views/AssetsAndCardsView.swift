@@ -805,7 +805,7 @@ struct CreditCardsView: View {
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
                                         Text("已使用額度").font(.caption).foregroundStyle(AppTheme.secondaryText)
-                                        Text(money(card.creditUsedAmount)).font(.subheadline.weight(.semibold).monospacedDigit())
+                                        Text(money(currentUsedAmount(for: card))).font(.subheadline.weight(.semibold).monospacedDigit())
                                     }
                                     Spacer()
                                     VStack(alignment: .trailing, spacing: 2) {
@@ -865,7 +865,7 @@ struct CreditCardsView: View {
                     .onMove(perform: moveCards)
                 }
                 Section {
-                    Text("按右上角「編輯」可拖曳調整信用卡顯示順序。此排序不會改動額度或消費紀錄。消費會列入收支支出及信用卡未繳金額；繳款會扣除所選銀行／現金帳戶餘額，並降低信用卡未繳金額。")
+                    Text("按右上角「編輯」可拖曳調整信用卡顯示順序。此排序不會改動額度或消費紀錄。新增消費會同步增加已使用額度與目前未繳；繳款會扣除所選銀行／現金帳戶餘額，並同步降低已使用額度與目前未繳。")
                         .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
             }
@@ -904,9 +904,13 @@ struct CreditCardsView: View {
         .tint(AppTheme.champagne)
     }
 
+    // credit_used_amount is the single source of truth for current unpaid usage.
+    private func currentUsedAmount(for card: CreditCardRecord) -> Double {
+        max(0, card.creditUsedAmount)
+    }
+
     private func debt(for card: CreditCardRecord) -> Double {
-        charges.filter { $0.creditCardID == card.id }.reduce(0) { $0 + $1.amount }
-        - payments.filter { $0.creditCardID == card.id }.reduce(0) { $0 + $1.amount }
+        currentUsedAmount(for: card)
     }
 
     private func money(_ value: Double) -> String {

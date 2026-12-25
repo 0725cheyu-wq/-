@@ -1038,6 +1038,8 @@ private struct CreditCardEditor: View {
     @State private var due: String
     @State private var creditLimit: String
     @State private var creditUsedAmount: String
+    @State private var creditRemainingAmount: String
+    @State private var amountEntryMode = "used"
     @State private var error: String?
     @State private var saving = false
 
@@ -1049,8 +1051,27 @@ private struct CreditCardEditor: View {
         _lastFour = State(initialValue: card?.lastFour ?? "")
         _closing = State(initialValue: card?.closingDay.map(String.init) ?? "")
         _due = State(initialValue: card?.dueDay.map(String.init) ?? "")
+        let limit = card?.creditLimit ?? 0
+        let used = card?.creditUsedAmount ?? 0
         _creditLimit = State(initialValue: card.map { String($0.creditLimit) } ?? "")
         _creditUsedAmount = State(initialValue: card.map { String($0.creditUsedAmount) } ?? "")
+        _creditRemainingAmount = State(initialValue: String(max(0, limit - used)))
+    }
+
+    private var parsedCreditLimit: Double {
+        Double(creditLimit.replacingOccurrences(of: ",", with: "")) ?? 0
+    }
+    private var parsedUsedAmount: Double {
+        Double(creditUsedAmount.replacingOccurrences(of: ",", with: "")) ?? 0
+    }
+    private var parsedRemainingAmount: Double {
+        Double(creditRemainingAmount.replacingOccurrences(of: ",", with: "")) ?? 0
+    }
+    private var calculatedRemainingText: String {
+        max(0, parsedCreditLimit - parsedUsedAmount).formatted(.number.grouping(.automatic).precision(.fractionLength(0...2)))
+    }
+    private var calculatedUsedText: String {
+        max(0, parsedCreditLimit - parsedRemainingAmount).formatted(.number.grouping(.automatic).precision(.fractionLength(0...2)))
     }
 
     var body: some View {
@@ -1064,10 +1085,21 @@ private struct CreditCardEditor: View {
                     TextField("結帳日（1–31，選填）", text: $closing).keyboardType(.numberPad)
                     TextField("繳款日（1–31，選填）", text: $due).keyboardType(.numberPad)
                 }
-                Section("獨立額度設定") {
+                Section("信用卡額度設定") {
                     TextField("信用卡總額度（新台幣）", text: $creditLimit).keyboardType(.decimalPad)
-                    TextField("目前已使用額度（新台幣）", text: $creditUsedAmount).keyboardType(.decimalPad)
-                    Text("剩餘可用額度會以總額度減去已使用額度計算。這兩項數字獨立手動維護，不會跟消費、繳款、收支或錢包資料同步。")
+                    Picker("輸入方式", selection: $amountEntryMode) {
+                        Text("輸入已使用額度").tag("used")
+                        Text("輸入剩餘可用額度").tag("remaining")
+                    }
+                    .pickerStyle(.segmented)
+                    if amountEntryMode == "used" {
+                        TextField("已使用額度（新台幣）", text: $creditUsedAmount).keyboardType(.decimalPad)
+                        LabeledContent("自動計算剩餘可用額度", value: calculatedRemainingText)
+                    } else {
+                        TextField("剩餘可用額度（新台幣）", text: $creditRemainingAmount).keyboardType(.decimalPad)
+                        LabeledContent("自動計算已使用額度", value: calculatedUsedText)
+                    }
+                    Text("可選擇輸入已使用或剩餘可用額度，另一項會依總額度自動計算。新增消費與繳款仍會同步更新已使用額度及目前未繳。")
                         .font(.footnote).foregroundStyle(AppTheme.secondaryText)
                 }
                 Text("只需輸入末四碼，請勿輸入完整卡號或安全碼。")
@@ -1097,10 +1129,20 @@ private struct CreditCardEditor: View {
             error = "結帳日及繳款日請輸入 1 到 31。"; return
         }
         let limitValue = creditLimit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditLimit.replacingOccurrences(of: ",", with: ""))
-        let usedValue = creditUsedAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : Double(creditUsedAmount.replacingOccurrences(of: ",", with: ""))
-        guard let limitValue, let usedValue, limitValue >= 0, usedValue >= 0 else {
-            error = "信用額度及已使用額度請輸入 0 或正數。"; return
+        let enteredValue: Double?
+        if amountEntryMode == "used" {
+            enteredValue = creditUsedAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : parsedUsedAmount
+        } else {
+            enteredValue = creditRemainingAmount.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? 0 : parsedRemainingAmount
         }
+        guard let limitValue, let enteredValue, limitValue >= 0, enteredValue >= 0 else {
+            error = "信用額度及已使用／剩餘額度請輸入 0 或正數。"; return
+        }
+        guard enteredValue <= limitValue else {
+            error = amountEntryMode == "used" ? "已使用額度不可大於信用卡總額度。" : "剩餘可用額度不可大於信用卡總額度。"
+            return
+        }
+        let usedValue = amountEntryMode == "used" ? enteredValue : limitValue - enteredValue
         saving = true
         let ok = await onSave(card?.id, b, n, lastFour, c, d, limitValue, usedValue)
         saving = false
